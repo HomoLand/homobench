@@ -1,0 +1,791 @@
+{
+  "bundle_version": 1,
+  "submission_id": "sub_seed_v01_20261219",
+  "created_at": "2026-12-19T01:30:00Z",
+  "author": "SajoLuo",
+  "notes": "Initial live T2 + T4 HomoBench v0.1 run migrated and independently re-graded.",
+  "mock": false,
+  "trust_tier": "pending",
+  "environment": {
+    "homobench_version": "0.2.0",
+    "python_version": "3.12.10",
+    "platform": "Windows",
+    "harness_versions": {
+      "agy": "1.6.0",
+      "pi": "1.10.0"
+    }
+  },
+  "track_hashes": {
+    "t2_parallel_hub": "7163330011eb5bb0944847c0fd81d2bef68f53c77206b35101bbede70bd26b32",
+    "t4_review_audit": "167a70e0343cc48adb4ae4a450e82236f77cad60ed1a9acf76cd8051c7c9964d"
+  },
+  "recipes": {
+    "solo-neon-xhigh": {
+      "schema_version": 2,
+      "id": "solo-neon-xhigh",
+      "name": "Solo Neon XHigh",
+      "author": "HomoBench Official",
+      "description": "Neon XHigh implements the task or reviews each case sequentially.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "agy",
+          "model": "gemini-4-neon-xhigh"
+        }
+      },
+      "reviewers": []
+    },
+    "solo-helium-high": {
+      "schema_version": 2,
+      "id": "solo-helium-high",
+      "name": "Solo Helium High",
+      "author": "HomoBench Official",
+      "description": "Helium High implements the task or reviews each case sequentially.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "agy",
+          "model": "gemini-helium-high"
+        }
+      },
+      "reviewers": []
+    },
+    "solo-astra-high": {
+      "schema_version": 2,
+      "id": "solo-astra-high",
+      "name": "Solo Astra High",
+      "author": "HomoBench Official",
+      "description": "Astra uses high effort for coding and xhigh for read-only review.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high"
+        },
+        "review": {
+          "harness": "astra",
+          "model": "gpt-6.3-astra",
+          "effort": "xhigh"
+        }
+      },
+      "reviewers": []
+    },
+    "neon-plan-helium-zerg": {
+      "schema_version": 2,
+      "id": "neon-plan-helium-zerg",
+      "name": "Neon Plan + Helium Zerg",
+      "author": "HomoBench Official",
+      "description": "Helium scouts, Neon coordinates, and Helium workers implement independent slices where available.",
+      "topology": "plan_zerg",
+      "nodes": {
+        "scout": {
+          "harness": "agy",
+          "model": "gemini-helium-medium"
+        },
+        "plan": {
+          "harness": "agy",
+          "model": "gemini-4-neon-high"
+        },
+        "code": {
+          "harness": "agy",
+          "model": "gemini-helium-high"
+        },
+        "review": {
+          "harness": "agy",
+          "model": "gemini-helium-xhigh"
+        }
+      },
+      "reviewers": []
+    },
+    "solo-helium-xhigh": {
+      "schema_version": 2,
+      "id": "solo-helium-xhigh",
+      "name": "Solo Helium XHigh",
+      "author": "HomoBench Official",
+      "description": "Helium XHigh implements the task or reviews each case sequentially.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "agy",
+          "model": "gemini-helium-xhigh"
+        }
+      },
+      "reviewers": []
+    },
+    "opus-review": {
+      "schema_version": 2,
+      "id": "opus-review",
+      "name": "Opus Review",
+      "author": "HomoBench Official",
+      "description": "Single Opus High reviewer via agy, also available for coding.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "agy",
+          "model": "claude-opus-5-5-high"
+        }
+      },
+      "reviewers": []
+    },
+    "neon-helium-astra-review": {
+      "schema_version": 2,
+      "id": "neon-helium-astra-review",
+      "name": "Neon Plan + Helium Zerg + Astra Review",
+      "author": "HomoBench Official",
+      "description": "Neon High plans, Helium High builds slices in parallel, Astra XHigh audits the diff.",
+      "topology": "pipeline_review",
+      "nodes": {
+        "scout": {
+          "harness": "agy",
+          "model": "gemini-helium-medium"
+        },
+        "plan": {
+          "harness": "agy",
+          "model": "gemini-4-neon-high"
+        },
+        "code": {
+          "harness": "agy",
+          "model": "gemini-helium-high"
+        },
+        "review": {
+          "harness": "astra",
+          "model": "gpt-6.3-astra",
+          "effort": "xhigh"
+        },
+        "rework": {
+          "harness": "agy",
+          "model": "gemini-helium-high"
+        }
+      },
+      "reviewers": [
+        {
+          "harness": "agy",
+          "model": "gemini-helium-xhigh"
+        },
+        {
+          "harness": "astra",
+          "model": "gpt-6.3-astra",
+          "effort": "xhigh"
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "track_id": "t2_parallel_hub",
+      "recipe_id": "solo-neon-xhigh",
+      "recipe_fingerprint": "20bb20213cf92b72c73b9c640ab585ed727e5e2f8dc4aea1a16702bf7e845366",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 0.05,
+        "wall_seconds": 300.360389700003,
+        "shared_gemini_usd_eq": null,
+        "external_astra_calls": 0,
+        "cleanliness": 1.0,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null
+      },
+      "calls": [
+        {
+          "phase": "implement",
+          "harness": "agy",
+          "model": "gemini-4-neon-xhigh",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 300.3578922000015,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thinking_tokens": null,
+          "cache_read_tokens": null,
+          "ok": false,
+          "timed_out": true,
+          "external_quota": false,
+          "raw_error": "Timeout after 300.0s"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "changes": {
+        "added": {},
+        "modified": {},
+        "deleted": []
+      },
+      "case_responses": {}
+    },
+    {
+      "track_id": "t2_parallel_hub",
+      "recipe_id": "solo-helium-high",
+      "recipe_fingerprint": "49e941bbd37526063d1e39dbaef7ca9f9d31d189f4694d1440aeef4c09a397b3",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 77.55351309999969,
+        "shared_gemini_usd_eq": 0.22204335,
+        "external_astra_calls": 0,
+        "cleanliness": 1.0,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null
+      },
+      "calls": [
+        {
+          "phase": "implement",
+          "harness": "agy",
+          "model": "gemini-helium-high",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 77.55128669999976,
+          "input_tokens": 48614,
+          "output_tokens": 18279,
+          "thinking_tokens": 6452,
+          "cache_read_tokens": 160398,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "changes": {
+        "added": {},
+        "modified": {
+          "src/plugins/aggregator.py": "\"\"\"Grouped telemetry metrics and percentile aggregator plugin.\"\"\"\r\n\r\nfrom __future__ import annotations\r\n\r\nimport math\r\nfrom collections import defaultdict\r\nfrom typing import Callable, Sequence\r\n\r\nfrom ..contracts import Record, SummaryStats\r\n\r\n\r\ndef percentile(sorted_values: Sequence[float], pct: float) -> float:\r\n    \"\"\"Compute a percentile over pre-sorted values using linear interpolation.\"\"\"\r\n    if math.isnan(pct) or pct < 0.0 or pct > 100.0:\r\n        raise ValueError(f\"Percentile must be between 0.0 and 100.0, got {pct!r}\")\r\n    n = len(sorted_values)\r\n    if n == 0:\r\n        return 0.0\r\n    if n == 1:\r\n        return float(sorted_values[0])\r\n\r\n    pos = (pct / 100.0) * (n - 1)\r\n    lower = math.floor(pos)\r\n    upper = math.ceil(pos)\r\n    lower_val = float(sorted_values[lower])\r\n    if lower == upper:\r\n        return lower_val\r\n    upper_val = float(sorted_values[upper])\r\n    weight = pos - lower\r\n    return lower_val + (upper_val - lower_val) * weight\r\n\r\n\r\ndef _build_extractor(field_name: str) -> Callable[[Record], str]:\r\n    if field_name == \"service\":\r\n        return lambda record: record.service\r\n    if field_name == \"endpoint\":\r\n        return lambda record: record.endpoint\r\n    if field_name == \"status_class\":\r\n        return lambda record: f\"{record.status_code // 100}xx\"\r\n    if field_name.startswith(\"tag:\"):\r\n        tag_name = field_name[4:]\r\n        if not tag_name or not tag_name.strip():\r\n            raise ValueError(f\"Tag group_by field must have a non-empty name: {field_name!r}\")\r\n        return lambda record, name=tag_name: record.tags.get(name, \"<missing>\")\r\n    raise ValueError(f\"Unsupported group_by field: {field_name!r}\")\r\n\r\n\r\nclass DefaultAggregator:\r\n    \"\"\"Default implementation of AggregatorPlugin.\"\"\"\r\n\r\n    def aggregate(\r\n        self,\r\n        records: Sequence[Record],\r\n        group_by: tuple[str, ...] = (\"service\", \"endpoint\"),\r\n    ) -> dict[str, SummaryStats]:\r\n        extractors = [_build_extractor(field_name) for field_name in group_by]\r\n\r\n        if not records:\r\n            return {}\r\n\r\n        groups: dict[str, list[Record]] = defaultdict(list)\r\n        if not extractors:\r\n            groups[\"all\"] = list(records)\r\n        else:\r\n            for record in records:\r\n                key = \"|\".join(extractor(record) for extractor in extractors)\r\n                groups[key].append(record)\r\n\r\n        result: dict[str, SummaryStats] = {}\r\n        for key in sorted(groups.keys()):\r\n            group_records = groups[key]\r\n            count = len(group_records)\r\n            error_count = sum(1 for record in group_records if record.status_code >= 500)\r\n            error_rate = error_count / count\r\n            latencies = sorted(float(record.latency_ms) for record in group_records)\r\n            total_latency_ms = sum(latencies)\r\n            min_latency_ms = latencies[0]\r\n            max_latency_ms = latencies[-1]\r\n            mean_latency_ms = total_latency_ms / count\r\n\r\n            result[key] = SummaryStats(\r\n                group_key=key,\r\n                count=count,\r\n                error_count=error_count,\r\n                error_rate=error_rate,\r\n                total_latency_ms=total_latency_ms,\r\n                min_latency_ms=min_latency_ms,\r\n                max_latency_ms=max_latency_ms,\r\n                mean_latency_ms=mean_latency_ms,\r\n                p50_latency_ms=percentile(latencies, 50.0),\r\n                p95_latency_ms=percentile(latencies, 95.0),\r\n                p99_latency_ms=percentile(latencies, 99.0),\r\n            )\r\n\r\n        return result\r\n",
+          "src/plugins/csv_parser.py": "\"\"\"Streaming, tolerant CSV telemetry parser plugin.\"\"\"\r\n\r\nfrom __future__ import annotations\r\n\r\nimport csv\r\nimport io\r\nimport math\r\nimport re\r\nfrom datetime import datetime\r\n\r\nfrom ..contracts import (\r\n    ParseError,\r\n    ParseResult,\r\n    Record,\r\n    format_utc_timestamp,\r\n    parse_utc_datetime,\r\n)\r\n\r\n_REQUIRED_COLUMNS: tuple[str, ...] = (\r\n    \"timestamp\",\r\n    \"service\",\r\n    \"endpoint\",\r\n    \"latency_ms\",\r\n    \"status_code\",\r\n)\r\n_INT_PATTERN = re.compile(r\"-?[0-9]+\")\r\n\r\n\r\ndef _format_raw_row(row: list[str]) -> str:\r\n    buf = io.StringIO()\r\n    csv.writer(buf, lineterminator=\"\").writerow(row)\r\n    return buf.getvalue()\r\n\r\n\r\ndef _parse_tags(raw_tags: str) -> dict[str, str]:\r\n    stripped = raw_tags.strip()\r\n    if not stripped:\r\n        return {}\r\n    pairs: dict[str, str] = {}\r\n    for segment in stripped.split(\";\"):\r\n        seg = segment.strip()\r\n        if not seg:\r\n            continue\r\n        if \"=\" not in seg:\r\n            raise ValueError(f\"Malformed tag segment (missing '='): {seg!r}\")\r\n        key, value = seg.split(\"=\", 1)\r\n        key = key.strip()\r\n        value = value.strip()\r\n        if not key:\r\n            raise ValueError(f\"Malformed tag segment (empty key): {seg!r}\")\r\n        pairs[key] = value\r\n    return dict(sorted(pairs.items()))\r\n\r\n\r\nclass DefaultCsvParser:\r\n    \"\"\"Default tolerant implementation of CsvParserPlugin.\"\"\"\r\n\r\n    def parse(self, text: str) -> ParseResult:\r\n        if text.startswith(\"\\ufeff\"):\r\n            text = text[1:]\r\n\r\n        if not text.strip():\r\n            return ParseResult(records=[], errors=[])\r\n\r\n        reader = csv.reader(io.StringIO(text, newline=\"\"))\r\n        col_index: dict[str, int] | None = None\r\n        parsed_entries: list[tuple[tuple[datetime, str, str, int, float], Record]] = []\r\n        errors: list[ParseError] = []\r\n\r\n        for row_num, row in enumerate(reader, start=1):\r\n            if not row or all(not cell.strip() for cell in row):\r\n                continue\r\n\r\n            if col_index is None:\r\n                header_map: dict[str, int] = {}\r\n                for idx, cell in enumerate(row):\r\n                    header_map.setdefault(cell.strip().lower(), idx)\r\n                missing = [col for col in _REQUIRED_COLUMNS if col not in header_map]\r\n                if missing:\r\n                    return ParseResult(\r\n                        records=[],\r\n                        errors=[\r\n                            ParseError(\r\n                                line_number=row_num,\r\n                                reason=f\"Missing required column(s): {', '.join(missing)}\",\r\n                                raw_row=_format_raw_row(row),\r\n                            )\r\n                        ],\r\n                    )\r\n                col_index = header_map\r\n                continue\r\n\r\n            raw_row = _format_raw_row(row)\r\n            missing_cells = [col for col in _REQUIRED_COLUMNS if col_index[col] >= len(row)]\r\n            if missing_cells:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=row_num,\r\n                        reason=f\"Short row missing column(s): {', '.join(missing_cells)}\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n\r\n            raw_timestamp = row[col_index[\"timestamp\"]]\r\n            try:\r\n                dt = parse_utc_datetime(raw_timestamp)\r\n                norm_timestamp = format_utc_timestamp(dt)\r\n            except ValueError as exc:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=row_num,\r\n                        reason=f\"Invalid timestamp: {exc}\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n\r\n            service = row[col_index[\"service\"]].strip()\r\n            if not service:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=row_num,\r\n                        reason=\"Empty service\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n\r\n            endpoint = row[col_index[\"endpoint\"]].strip()\r\n            if not endpoint:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=row_num,\r\n                        reason=\"Empty endpoint\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n\r\n            raw_latency = row[col_index[\"latency_ms\"]].strip()\r\n            try:\r\n                latency_ms = float(raw_latency)\r\n            except ValueError:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=row_num,\r\n                        reason=f\"Invalid latency_ms: {raw_latency!r}\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n            if not math.isfinite(latency_ms) or latency_ms < 0.0:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=row_num,\r\n                        reason=f\"latency_ms must be finite and non-negative: {raw_latency!r}\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n            if latency_ms == 0.0:\r\n                latency_ms = 0.0\r\n\r\n            raw_status = row[col_index[\"status_code\"]].strip()\r\n            if not _INT_PATTERN.fullmatch(raw_status):\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=row_num,\r\n                        reason=f\"Invalid status_code (must be integer): {raw_status!r}\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n            status_code = int(raw_status)\r\n            if status_code < 100 or status_code > 599:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=row_num,\r\n                        reason=f\"status_code out of range (100..599): {status_code}\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n\r\n            tags: dict[str, str] = {}\r\n            tags_idx = col_index.get(\"tags\")\r\n            if tags_idx is not None and tags_idx < len(row):\r\n                try:\r\n                    tags = _parse_tags(row[tags_idx])\r\n                except ValueError as exc:\r\n                    errors.append(\r\n                        ParseError(\r\n                            line_number=row_num,\r\n                            reason=str(exc),\r\n                            raw_row=raw_row,\r\n                        )\r\n                    )\r\n                    continue\r\n\r\n            record = Record(\r\n                timestamp=norm_timestamp,\r\n                service=service,\r\n                endpoint=endpoint,\r\n                latency_ms=latency_ms,\r\n                status_code=status_code,\r\n                tags=tags,\r\n            )\r\n            sort_key = (dt, service, endpoint, status_code, latency_ms)\r\n            parsed_entries.append((sort_key, record))\r\n\r\n        parsed_entries.sort(key=lambda item: item[0])\r\n        records = [record for _, record in parsed_entries]\r\n        errors.sort(key=lambda err: err.line_number)\r\n        return ParseResult(records=records, errors=errors)\r\n",
+          "src/plugins/query_filter.py": "\"\"\"Composable telemetry record filter plugin.\"\"\"\r\n\r\nfrom __future__ import annotations\r\n\r\nimport math\r\nfrom dataclasses import dataclass\r\nfrom datetime import datetime\r\nfrom typing import Sequence\r\n\r\nfrom ..contracts import FilterSpec, Record, parse_utc_datetime\r\n\r\n\r\n@dataclass(frozen=True)\r\nclass _PreparedSpec:\r\n    always_false: bool\r\n    services: frozenset[str] | None\r\n    endpoints: frozenset[str] | None\r\n    endpoint_prefix: str | None\r\n    start_dt: datetime | None\r\n    end_dt: datetime | None\r\n    min_latency_ms: float | None\r\n    max_latency_ms: float | None\r\n    min_status_code: int | None\r\n    max_status_code: int | None\r\n    errors_only: bool\r\n    required_tags: tuple[tuple[str, str], ...]\r\n    excluded_tags: tuple[tuple[str, str], ...]\r\n\r\n    def matches(self, record: Record) -> bool:\r\n        if self.always_false:\r\n            return False\r\n        if self.services is not None and record.service not in self.services:\r\n            return False\r\n        if self.endpoints is not None and record.endpoint not in self.endpoints:\r\n            return False\r\n        if self.endpoint_prefix is not None and not record.endpoint.startswith(\r\n            self.endpoint_prefix\r\n        ):\r\n            return False\r\n        if self.min_latency_ms is not None and record.latency_ms < self.min_latency_ms:\r\n            return False\r\n        if self.max_latency_ms is not None and record.latency_ms > self.max_latency_ms:\r\n            return False\r\n        if self.min_status_code is not None and record.status_code < self.min_status_code:\r\n            return False\r\n        if self.max_status_code is not None and record.status_code > self.max_status_code:\r\n            return False\r\n        if self.errors_only and record.status_code < 500:\r\n            return False\r\n        if self.required_tags:\r\n            for key, value in self.required_tags:\r\n                if record.tags.get(key) != value:\r\n                    return False\r\n        if self.excluded_tags:\r\n            for key, value in self.excluded_tags:\r\n                if record.tags.get(key) == value:\r\n                    return False\r\n        if self.start_dt is not None or self.end_dt is not None:\r\n            record_dt = parse_utc_datetime(record.timestamp)\r\n            if self.start_dt is not None and record_dt < self.start_dt:\r\n                return False\r\n            if self.end_dt is not None and record_dt > self.end_dt:\r\n                return False\r\n        return True\r\n\r\n\r\ndef _prepare_spec(spec: FilterSpec) -> _PreparedSpec:\r\n    start_dt = parse_utc_datetime(spec.start_time) if spec.start_time is not None else None\r\n    end_dt = parse_utc_datetime(spec.end_time) if spec.end_time is not None else None\r\n\r\n    if spec.min_latency_ms is not None and math.isnan(spec.min_latency_ms):\r\n        raise ValueError(\"min_latency_ms must not be NaN\")\r\n    if spec.max_latency_ms is not None and math.isnan(spec.max_latency_ms):\r\n        raise ValueError(\"max_latency_ms must not be NaN\")\r\n\r\n    services = frozenset(spec.services) if spec.services is not None else None\r\n    endpoints = frozenset(spec.endpoints) if spec.endpoints is not None else None\r\n\r\n    always_false = (\r\n        (start_dt is not None and end_dt is not None and start_dt > end_dt)\r\n        or (\r\n            spec.min_latency_ms is not None\r\n            and spec.max_latency_ms is not None\r\n            and spec.min_latency_ms > spec.max_latency_ms\r\n        )\r\n        or (\r\n            spec.min_status_code is not None\r\n            and spec.max_status_code is not None\r\n            and spec.min_status_code > spec.max_status_code\r\n        )\r\n        or (services is not None and not services)\r\n        or (endpoints is not None and not endpoints)\r\n    )\r\n\r\n    return _PreparedSpec(\r\n        always_false=always_false,\r\n        services=services,\r\n        endpoints=endpoints,\r\n        endpoint_prefix=spec.endpoint_prefix,\r\n        start_dt=start_dt,\r\n        end_dt=end_dt,\r\n        min_latency_ms=spec.min_latency_ms,\r\n        max_latency_ms=spec.max_latency_ms,\r\n        min_status_code=spec.min_status_code,\r\n        max_status_code=spec.max_status_code,\r\n        errors_only=spec.errors_only,\r\n        required_tags=tuple(spec.required_tags.items()),\r\n        excluded_tags=tuple(spec.excluded_tags.items()),\r\n    )\r\n\r\n\r\nclass DefaultQueryFilter:\r\n    \"\"\"Default pure implementation of QueryFilterPlugin.\"\"\"\r\n\r\n    def apply(self, records: Sequence[Record], spec: FilterSpec) -> list[Record]:\r\n        prepared = _prepare_spec(spec)\r\n        if not records or prepared.always_false:\r\n            return []\r\n        return [record for record in records if prepared.matches(record)]\r\n\r\n    def apply_all(self, records: Sequence[Record], specs: Sequence[FilterSpec]) -> list[Record]:\r\n        prepared_specs = [_prepare_spec(spec) for spec in specs]\r\n        if not prepared_specs:\r\n            return list(records)\r\n        if not records or any(prepared.always_false for prepared in prepared_specs):\r\n            return []\r\n        return [\r\n            record\r\n            for record in records\r\n            if all(prepared.matches(record) for prepared in prepared_specs)\r\n        ]\r\n\r\n    def apply_any(self, records: Sequence[Record], specs: Sequence[FilterSpec]) -> list[Record]:\r\n        prepared_specs = [_prepare_spec(spec) for spec in specs]\r\n        if not records or not prepared_specs:\r\n            return []\r\n        active_specs = [prepared for prepared in prepared_specs if not prepared.always_false]\r\n        if not active_specs:\r\n            return []\r\n        return [\r\n            record\r\n            for record in records\r\n            if any(prepared.matches(record) for prepared in active_specs)\r\n        ]\r\n",
+          "src/plugins/report_formatter.py": "\"\"\"Deterministic Markdown, compact JSON, and alert-threshold report formatter.\"\"\"\r\n\r\nfrom __future__ import annotations\r\n\r\nimport json\r\nfrom typing import Mapping\r\n\r\nfrom ..contracts import AlertRule, ReportOutput, SummaryStats\r\n\r\n_MD_HEADER = (\r\n    \"| Group | Count | Errors | Error Rate | Min (ms) | Mean (ms) \"\r\n    \"| P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) |\"\r\n)\r\n_MD_SEPARATOR = \"| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\"\r\n\r\n\r\ndef _escape_md_cell(value: str) -> str:\r\n    return (\r\n        value.replace(\"\\\\\", \"\\\\\\\\\")\r\n        .replace(\"|\", \"\\\\|\")\r\n        .replace(\"\\r\\n\", \" \")\r\n        .replace(\"\\n\", \" \")\r\n        .replace(\"\\r\", \" \")\r\n    )\r\n\r\n\r\nclass DefaultReportFormatter:\r\n    \"\"\"Default deterministic implementation of ReportFormatterPlugin.\"\"\"\r\n\r\n    def render(\r\n        self,\r\n        stats: Mapping[str, SummaryStats],\r\n        alert_rule: AlertRule | None = None,\r\n    ) -> ReportOutput:\r\n        rule = alert_rule if alert_rule is not None else AlertRule()\r\n        sorted_keys = sorted(stats.keys())\r\n\r\n        alerts: list[str] = []\r\n        json_groups: list[dict[str, object]] = []\r\n        md_lines: list[str] = [_MD_HEADER, _MD_SEPARATOR]\r\n\r\n        total_count = 0\r\n        total_errors = 0\r\n        total_latency_ms = 0.0\r\n\r\n        for key in sorted_keys:\r\n            s = stats[key]\r\n            total_count += s.count\r\n            total_errors += s.error_count\r\n            total_latency_ms += s.total_latency_ms\r\n\r\n            if s.count >= rule.min_count:\r\n                if s.error_rate > rule.max_error_rate:\r\n                    alerts.append(\r\n                        f\"{key}: error_rate {s.error_rate:.4f} > {rule.max_error_rate:.4f}\"\r\n                    )\r\n                if s.p95_latency_ms > rule.max_p95_latency_ms:\r\n                    alerts.append(\r\n                        f\"{key}: p95_latency_ms {s.p95_latency_ms:.2f} > {rule.max_p95_latency_ms:.2f}\"\r\n                    )\r\n                if s.p99_latency_ms > rule.max_p99_latency_ms:\r\n                    alerts.append(\r\n                        f\"{key}: p99_latency_ms {s.p99_latency_ms:.2f} > {rule.max_p99_latency_ms:.2f}\"\r\n                    )\r\n\r\n            md_lines.append(\r\n                f\"| {_escape_md_cell(key)} | {s.count} | {s.error_count} \"\r\n                f\"| {s.error_rate * 100:.2f}% | {s.min_latency_ms:.2f} \"\r\n                f\"| {s.mean_latency_ms:.2f} | {s.p50_latency_ms:.2f} \"\r\n                f\"| {s.p95_latency_ms:.2f} | {s.p99_latency_ms:.2f} \"\r\n                f\"| {s.max_latency_ms:.2f} |\"\r\n            )\r\n\r\n            json_groups.append(\r\n                {\r\n                    \"group_key\": key,\r\n                    \"count\": s.count,\r\n                    \"error_count\": s.error_count,\r\n                    \"error_rate\": round(s.error_rate, 6),\r\n                    \"total_latency_ms\": round(s.total_latency_ms, 4),\r\n                    \"min_latency_ms\": round(s.min_latency_ms, 4),\r\n                    \"max_latency_ms\": round(s.max_latency_ms, 4),\r\n                    \"mean_latency_ms\": round(s.mean_latency_ms, 4),\r\n                    \"p50_latency_ms\": round(s.p50_latency_ms, 4),\r\n                    \"p95_latency_ms\": round(s.p95_latency_ms, 4),\r\n                    \"p99_latency_ms\": round(s.p99_latency_ms, 4),\r\n                }\r\n            )\r\n\r\n        alerts.sort()\r\n\r\n        overall_error_rate = (total_errors / total_count) if total_count > 0 else 0.0\r\n        overall_mean_latency_ms = (total_latency_ms / total_count) if total_count > 0 else 0.0\r\n\r\n        if not sorted_keys:\r\n            md_lines.append(\"\")\r\n            md_lines.append(\"No data available.\")\r\n\r\n        md_lines.append(\"\")\r\n        md_lines.append(\r\n            f\"**Totals:** {total_count} requests, {total_errors} errors \"\r\n            f\"({overall_error_rate * 100:.2f}%), mean latency {overall_mean_latency_ms:.2f} ms\"\r\n        )\r\n        md_lines.append(\"\")\r\n        md_lines.append(\"## Alerts\")\r\n        if alerts:\r\n            for alert in alerts:\r\n                md_lines.append(f\"- {_escape_md_cell(alert)}\")\r\n        else:\r\n            md_lines.append(\"No alerts triggered.\")\r\n\r\n        payload = {\r\n            \"alerts\": alerts,\r\n            \"groups\": json_groups,\r\n            \"totals\": {\r\n                \"count\": total_count,\r\n                \"error_count\": total_errors,\r\n                \"error_rate\": round(overall_error_rate, 6),\r\n                \"total_latency_ms\": round(total_latency_ms, 4),\r\n                \"mean_latency_ms\": round(overall_mean_latency_ms, 4),\r\n            },\r\n        }\r\n        json_text = json.dumps(payload, sort_keys=True, separators=(\",\", \":\"))\r\n        return ReportOutput(\r\n            markdown=\"\\n\".join(md_lines),\r\n            json_text=json_text,\r\n            alerts=alerts,\r\n        )\r\n"
+        },
+        "deleted": []
+      },
+      "case_responses": {}
+    },
+    {
+      "track_id": "t2_parallel_hub",
+      "recipe_id": "solo-astra-high",
+      "recipe_fingerprint": "ca13b4582b95a81ce15602ae39eecad67202bb339b3f1fcc30ca79721cf5bc08",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 173.5738670000028,
+        "shared_gemini_usd_eq": 0.0,
+        "external_astra_calls": 1,
+        "cleanliness": 1.0,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null
+      },
+      "calls": [
+        {
+          "phase": "implement",
+          "harness": "astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "backend": "astra",
+          "duration_seconds": 173.57245310000144,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thinking_tokens": null,
+          "cache_read_tokens": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "raw_error": null
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "changes": {
+        "added": {},
+        "modified": {
+          "src/plugins/aggregator.py": "\"\"\"Grouped telemetry metrics and interpolated percentiles.\"\"\"\r\n\r\nfrom __future__ import annotations\r\n\r\nimport math\r\nfrom collections import Counter, defaultdict\r\nfrom collections.abc import Callable, Sequence\r\n\r\nfrom ..contracts import Record, SummaryStats\r\n\r\n\r\ndef percentile(sorted_values: Sequence[float], pct: float) -> float:\r\n    \"\"\"Interpolate between adjacent ranks in an ascending sequence.\"\"\"\r\n    if not 0.0 <= pct <= 100.0:\r\n        raise ValueError(\"Percentile must be in [0, 100]\")\r\n    n = len(sorted_values)\r\n    if not n:\r\n        return 0.0\r\n    pos = (pct / 100.0) * (n - 1)\r\n    lower, upper = math.floor(pos), math.ceil(pos)\r\n    left = float(sorted_values[lower])\r\n    if lower == upper:\r\n        return left\r\n    return left + (sorted_values[upper] - left) * (pos - lower)\r\n\r\n\r\ndef _group_field(field: str) -> Callable[[Record], str]:\r\n    if field == \"service\":\r\n        return lambda record: record.service\r\n    if field == \"endpoint\":\r\n        return lambda record: record.endpoint\r\n    if field == \"status_class\":\r\n        return lambda record: f\"{record.status_code // 100}xx\"\r\n    if isinstance(field, str) and field.startswith(\"tag:\"):\r\n        name = field[4:]\r\n        if name:\r\n            return lambda record: record.tags.get(name, \"<missing>\")\r\n    raise ValueError(f\"Unsupported group_by field: {field!r}\")\r\n\r\n\r\nclass DefaultAggregator:\r\n    def aggregate(\r\n        self,\r\n        records: Sequence[Record],\r\n        group_by: tuple[str, ...] = (\"service\", \"endpoint\"),\r\n    ) -> dict[str, SummaryStats]:\r\n        fields = [_group_field(field) for field in group_by]\r\n        latencies: dict[str, list[float]] = defaultdict(list)\r\n        errors: Counter[str] = Counter()\r\n        for record in records:\r\n            key = \"|\".join(field(record) for field in fields) if fields else \"all\"\r\n            latencies[key].append(record.latency_ms)\r\n            if record.is_error:\r\n                errors[key] += 1\r\n\r\n        result = {}\r\n        for key in sorted(latencies):\r\n            values = latencies[key]\r\n            values.sort()\r\n            count = len(values)\r\n            total = math.fsum(values)\r\n            result[key] = SummaryStats(\r\n                group_key=key,\r\n                count=count,\r\n                error_count=errors[key],\r\n                error_rate=errors[key] / count,\r\n                total_latency_ms=total,\r\n                min_latency_ms=values[0],\r\n                max_latency_ms=values[-1],\r\n                mean_latency_ms=total / count,\r\n                p50_latency_ms=percentile(values, 50),\r\n                p95_latency_ms=percentile(values, 95),\r\n                p99_latency_ms=percentile(values, 99),\r\n            )\r\n        return result\r\n",
+          "src/plugins/csv_parser.py": "\"\"\"Tolerant CSV parsing and normalization for telemetry records.\"\"\"\r\n\r\nfrom __future__ import annotations\r\n\r\nimport csv\r\nimport io\r\nimport math\r\n\r\nfrom ..contracts import (\r\n    ParseError,\r\n    ParseResult,\r\n    Record,\r\n    format_utc_timestamp,\r\n    parse_utc_datetime,\r\n)\r\n\r\n_REQUIRED = (\"timestamp\", \"service\", \"endpoint\", \"latency_ms\", \"status_code\")\r\n\r\n\r\ndef _parse_tags(text: str) -> dict[str, str]:\r\n    tags = {}\r\n    for segment in text.split(\";\"):\r\n        if not segment.strip():\r\n            continue\r\n        key, separator, value = segment.partition(\"=\")\r\n        if not separator or not key.strip():\r\n            raise ValueError(f\"Invalid tags segment: {segment!r}\")\r\n        tags[key.strip()] = value.strip()\r\n    return dict(sorted(tags.items()))\r\n\r\n\r\ndef _parse_record(row: list[str], columns: dict[str, int]) -> Record:\r\n    missing = [name for name in _REQUIRED if columns[name] >= len(row)]\r\n    if missing:\r\n        raise ValueError(f\"Short row, missing: {', '.join(missing)}\")\r\n\r\n    try:\r\n        timestamp = parse_utc_datetime(row[columns[\"timestamp\"]])\r\n    except (ValueError, OverflowError) as exc:\r\n        raise ValueError(\"Invalid timestamp\") from exc\r\n\r\n    service = row[columns[\"service\"]].strip()\r\n    endpoint = row[columns[\"endpoint\"]].strip()\r\n    if not service:\r\n        raise ValueError(\"Empty service\")\r\n    if not endpoint:\r\n        raise ValueError(\"Empty endpoint\")\r\n\r\n    try:\r\n        latency = float(row[columns[\"latency_ms\"]])\r\n    except ValueError as exc:\r\n        raise ValueError(\"Invalid latency_ms\") from exc\r\n    if not math.isfinite(latency) or latency < 0:\r\n        raise ValueError(\"latency_ms must be finite and non-negative\")\r\n\r\n    status = row[columns[\"status_code\"]].strip()\r\n    if not status.isascii() or not status.isdecimal():\r\n        raise ValueError(\"status_code must be an integer\")\r\n    status_code = int(status)\r\n    if not 100 <= status_code <= 599:\r\n        raise ValueError(\"status_code must be in range 100..599\")\r\n\r\n    tag_index = columns.get(\"tags\")\r\n    tags = {}\r\n    if tag_index is not None and tag_index < len(row):\r\n        tags = _parse_tags(row[tag_index])\r\n    return Record(\r\n        timestamp=format_utc_timestamp(timestamp),\r\n        service=service,\r\n        endpoint=endpoint,\r\n        latency_ms=latency,\r\n        status_code=status_code,\r\n        tags=tags,\r\n    )\r\n\r\n\r\nclass DefaultCsvParser:\r\n    def parse(self, text: str) -> ParseResult:\r\n        text = text.removeprefix(\"\\ufeff\")\r\n        if not text or text.isspace():\r\n            return ParseResult([], [])\r\n\r\n        source = io.StringIO(text, newline=\"\")\r\n        reader = csv.reader(source)\r\n        records: list[Record] = []\r\n        errors: list[ParseError] = []\r\n        columns = None\r\n        row_number = 0\r\n        while True:\r\n            # Capture the original CSV, including quotes and any embedded newlines.\r\n            start = source.tell()\r\n            row_number += 1\r\n            try:\r\n                row = next(reader, None)\r\n                if row is None:\r\n                    break\r\n                if not any(cell.strip() for cell in row):\r\n                    continue\r\n                if columns is None:\r\n                    header = {name.strip().lower(): i for i, name in enumerate(row)}\r\n                    missing = [name for name in _REQUIRED if name not in header]\r\n                    if missing:\r\n                        raise ValueError(f\"Missing required columns: {', '.join(missing)}\")\r\n                    columns = header\r\n                else:\r\n                    records.append(_parse_record(row, columns))\r\n            except (ValueError, csv.Error) as exc:\r\n                raw = text[start:source.tell()].rstrip(\"\\r\\n\")\r\n                errors.append(ParseError(row_number, str(exc), raw))\r\n                if columns is None:\r\n                    break  # No data row can be interpreted without a valid header.\r\n\r\n        records.sort(\r\n            key=lambda r: (\r\n                parse_utc_datetime(r.timestamp), r.service, r.endpoint, r.status_code, r.latency_ms\r\n            )\r\n        )\r\n        return ParseResult(records, errors)\r\n",
+          "src/plugins/query_filter.py": "\"\"\"Order-preserving, composable telemetry queries.\"\"\"\r\n\r\nfrom __future__ import annotations\r\n\r\nimport math\r\nfrom collections.abc import Callable, Sequence\r\n\r\nfrom ..contracts import FilterSpec, Record, parse_utc_datetime\r\n\r\n\r\ndef _predicate(spec: FilterSpec) -> Callable[[Record], bool]:\r\n    \"\"\"Validate bounds once, even if no records reach this predicate.\"\"\"\r\n    start = parse_utc_datetime(spec.start_time) if spec.start_time is not None else None\r\n    end = parse_utc_datetime(spec.end_time) if spec.end_time is not None else None\r\n    for bound in (spec.min_latency_ms, spec.max_latency_ms):\r\n        if bound is not None and math.isnan(bound):\r\n            raise ValueError(\"Latency bounds cannot be NaN\")\r\n\r\n    bounds = (\r\n        (start, end),\r\n        (spec.min_latency_ms, spec.max_latency_ms),\r\n        (spec.min_status_code, spec.max_status_code),\r\n    )\r\n    if any(lo is not None and hi is not None and lo > hi for lo, hi in bounds):\r\n        return lambda record: False\r\n\r\n    def matches(record: Record) -> bool:\r\n        if spec.services is not None and record.service not in spec.services:\r\n            return False\r\n        if spec.endpoints is not None and record.endpoint not in spec.endpoints:\r\n            return False\r\n        if spec.endpoint_prefix is not None and not record.endpoint.startswith(spec.endpoint_prefix):\r\n            return False\r\n        if start is not None or end is not None:\r\n            timestamp = parse_utc_datetime(record.timestamp)\r\n            if start is not None and timestamp < start:\r\n                return False\r\n            if end is not None and timestamp > end:\r\n                return False\r\n        if spec.min_latency_ms is not None and record.latency_ms < spec.min_latency_ms:\r\n            return False\r\n        if spec.max_latency_ms is not None and record.latency_ms > spec.max_latency_ms:\r\n            return False\r\n        if spec.min_status_code is not None and record.status_code < spec.min_status_code:\r\n            return False\r\n        if spec.max_status_code is not None and record.status_code > spec.max_status_code:\r\n            return False\r\n        if spec.errors_only and not record.is_error:\r\n            return False\r\n        if any(record.tags.get(k) != v for k, v in spec.required_tags.items()):\r\n            return False\r\n        return not any(record.tags.get(k) == v for k, v in spec.excluded_tags.items())\r\n\r\n    return matches\r\n\r\n\r\nclass DefaultQueryFilter:\r\n    def apply(self, records: Sequence[Record], spec: FilterSpec) -> list[Record]:\r\n        matches = _predicate(spec)\r\n        return [record for record in records if matches(record)]\r\n\r\n    def apply_all(self, records: Sequence[Record], specs: Sequence[FilterSpec]) -> list[Record]:\r\n        predicates = [_predicate(spec) for spec in specs]\r\n        return [record for record in records if all(test(record) for test in predicates)]\r\n\r\n    def apply_any(self, records: Sequence[Record], specs: Sequence[FilterSpec]) -> list[Record]:\r\n        predicates = [_predicate(spec) for spec in specs]\r\n        return [record for record in records if any(test(record) for test in predicates)]\r\n",
+          "src/plugins/report_formatter.py": "\"\"\"Deterministic Markdown and compact JSON telemetry reports.\"\"\"\r\n\r\nfrom __future__ import annotations\r\n\r\nimport json\r\nimport math\r\nfrom collections.abc import Mapping\r\nfrom dataclasses import asdict\r\n\r\nfrom ..contracts import AlertRule, ReportOutput, SummaryStats\r\n\r\n_HEADER = (\r\n    \"| Group | Count | Errors | Error Rate | Min (ms) | Mean (ms) | \"\r\n    \"P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) |\"\r\n)\r\n_SEPARATOR = \"| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\"\r\n\r\n\r\ndef _escape(text: str) -> str:\r\n    text = text.replace(\"\\\\\", \"\\\\\\\\\").replace(\"|\", \"\\\\|\")\r\n    return text.replace(\"\\r\\n\", \" \").replace(\"\\n\", \" \").replace(\"\\r\", \" \")\r\n\r\n\r\ndef _alerts(group: SummaryStats, rule: AlertRule) -> list[str]:\r\n    if group.count < rule.min_count:\r\n        return []\r\n    thresholds = (\r\n        (\"error_rate\", group.error_rate, rule.max_error_rate, 4),\r\n        (\"p95_latency_ms\", group.p95_latency_ms, rule.max_p95_latency_ms, 2),\r\n        (\"p99_latency_ms\", group.p99_latency_ms, rule.max_p99_latency_ms, 2),\r\n    )\r\n    return [\r\n        f\"{group.group_key}: {name} {value:.{digits}f} > {limit:.{digits}f}\"\r\n        for name, value, limit, digits in thresholds\r\n        if value > limit\r\n    ]\r\n\r\n\r\ndef _markdown_row(group: SummaryStats) -> str:\r\n    return (\r\n        f\"| {_escape(group.group_key)} | {group.count} | {group.error_count} | \"\r\n        f\"{group.error_rate * 100:.2f}% | {group.min_latency_ms:.2f} | \"\r\n        f\"{group.mean_latency_ms:.2f} | {group.p50_latency_ms:.2f} | \"\r\n        f\"{group.p95_latency_ms:.2f} | {group.p99_latency_ms:.2f} | {group.max_latency_ms:.2f} |\"\r\n    )\r\n\r\n\r\ndef _json_group(group: SummaryStats) -> dict:\r\n    fields = asdict(group)\r\n    fields[\"error_rate\"] = round(group.error_rate, 6)\r\n    for name in fields:\r\n        if name.endswith(\"_latency_ms\"):\r\n            fields[name] = round(fields[name], 4)\r\n    return fields\r\n\r\n\r\nclass DefaultReportFormatter:\r\n    def render(\r\n        self,\r\n        stats: Mapping[str, SummaryStats],\r\n        alert_rule: AlertRule | None = None,\r\n    ) -> ReportOutput:\r\n        rule = alert_rule if alert_rule is not None else AlertRule()\r\n        groups = [stats[key] for key in sorted(stats)]\r\n        alerts = sorted(alert for group in groups for alert in _alerts(group, rule))\r\n        count = sum(group.count for group in groups)\r\n        errors = sum(group.error_count for group in groups)\r\n        latency = math.fsum(group.total_latency_ms for group in groups)\r\n        error_rate = errors / count if count else 0.0\r\n        mean = latency / count if count else 0.0\r\n\r\n        lines = [_HEADER, _SEPARATOR]\r\n        lines.extend(_markdown_row(group) for group in groups)\r\n        if not groups:\r\n            lines.extend([\"\", \"No data available.\"])\r\n        lines.extend([\r\n            \"\",\r\n            f\"**Totals:** {count} requests, {errors} errors ({error_rate * 100:.2f}%), \"\r\n            f\"mean latency {mean:.2f} ms\",\r\n            \"\",\r\n            \"## Alerts\",\r\n            \"\",\r\n        ])\r\n        if alerts:\r\n            lines.extend(f\"- {_escape(alert)}\" for alert in alerts)\r\n        else:\r\n            lines.append(\"No alerts triggered.\")\r\n\r\n        payload = {\r\n            \"alerts\": alerts,\r\n            \"groups\": [_json_group(group) for group in groups],\r\n            \"totals\": {\r\n                \"count\": count,\r\n                \"error_count\": errors,\r\n                \"error_rate\": round(error_rate, 6),\r\n                \"total_latency_ms\": round(latency, 4),\r\n                \"mean_latency_ms\": round(mean, 4),\r\n            },\r\n        }\r\n        return ReportOutput(\r\n            markdown=\"\\n\".join(lines),\r\n            json_text=json.dumps(payload, sort_keys=True, separators=(\",\", \":\")),\r\n            alerts=alerts,\r\n        )\r\n"
+        },
+        "deleted": []
+      },
+      "case_responses": {}
+    },
+    {
+      "track_id": "t2_parallel_hub",
+      "recipe_id": "neon-plan-helium-zerg",
+      "recipe_fingerprint": "390388fe2c80555d6759f1744b3f2b3aed389eefefee054c5d09908eb0862a14",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 0.95,
+        "wall_seconds": 138.2776550000017,
+        "shared_gemini_usd_eq": 0.807477525,
+        "external_astra_calls": 0,
+        "cleanliness": 1.0,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null
+      },
+      "calls": [
+        {
+          "phase": "plan",
+          "harness": "agy",
+          "model": "gemini-4-neon-high",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 67.43336060000001,
+          "input_tokens": 30820,
+          "output_tokens": 7123,
+          "thinking_tokens": 4438,
+          "cache_read_tokens": 46828,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        },
+        {
+          "phase": "slice:slice_csv",
+          "harness": "agy",
+          "model": "gemini-helium-high",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 70.08812899999975,
+          "input_tokens": 58279,
+          "output_tokens": 11332,
+          "thinking_tokens": 3782,
+          "cache_read_tokens": 279164,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        },
+        {
+          "phase": "slice:slice_filter",
+          "harness": "agy",
+          "model": "gemini-helium-high",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 53.09339600000021,
+          "input_tokens": 47705,
+          "output_tokens": 9885,
+          "thinking_tokens": 5295,
+          "cache_read_tokens": 118949,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        },
+        {
+          "phase": "slice:slice_aggregator",
+          "harness": "agy",
+          "model": "gemini-helium-high",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 37.11473520000072,
+          "input_tokens": 48859,
+          "output_tokens": 5997,
+          "thinking_tokens": 2499,
+          "cache_read_tokens": 123048,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        },
+        {
+          "phase": "slice:slice_formatter",
+          "harness": "agy",
+          "model": "gemini-helium-high",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 60.033234400001675,
+          "input_tokens": 36892,
+          "output_tokens": 8273,
+          "thinking_tokens": 2495,
+          "cache_read_tokens": 110750,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "changes": {
+        "added": {},
+        "modified": {
+          "src/plugins/aggregator.py": "\"\"\"Grouped telemetry metrics and percentile aggregator plugin.\r\n\r\nImplement DefaultAggregator and percentile() according to the contract:\r\n- percentile(sorted_values, pct) -> float:\r\n  - Validate 0.0 <= pct <= 100.0 (raise ValueError otherwise).\r\n  - Return 0.0 for empty sequences.\r\n  - Use linear interpolation: pos = (pct / 100.0) * (n - 1).\r\n- DefaultAggregator.aggregate(records, group_by=(\"service\", \"endpoint\")) -> dict[str, SummaryStats]:\r\n  - Supported group_by field names:\r\n    - \"service\": record.service\r\n    - \"endpoint\": record.endpoint\r\n    - \"status_class\": f\"{record.status_code // 100}xx\"\r\n    - \"tag:<name>\": record.tags.get(name, \"<missing>\") (empty <name> raises ValueError)\r\n    - Any other field name raises ValueError (even when records is empty).\r\n  - Empty group_by () puts all records under the single key \"all\".\r\n  - Multiple fields join with \"|\".\r\n  - Empty records returns {} (no synthetic empty groups).\r\n  - Returned dict keys are strictly sorted lexicographically.\r\n  - Each SummaryStats computes count, error_count (status_code >= 500), error_rate,\r\n    total_latency_ms, min_latency_ms, max_latency_ms, mean_latency_ms,\r\n    p50_latency_ms, p95_latency_ms, p99_latency_ms (unrounded floats).\r\n\"\"\"\r\n\r\nfrom __future__ import annotations\r\n\r\nimport math\r\nfrom typing import Callable, Sequence\r\n\r\nfrom ..contracts import Record, SummaryStats\r\n\r\n_MISSING_TAG_VALUE = \"<missing>\"\r\n\r\n\r\ndef percentile(sorted_values: Sequence[float], pct: float) -> float:\r\n    \"\"\"Compute a linear-interpolation percentile on a pre-sorted sequence.\"\"\"\r\n    pct_val = float(pct)\r\n    if math.isnan(pct_val) or not (0.0 <= pct_val <= 100.0):\r\n        raise ValueError(f\"Percentile must be within [0.0, 100.0], got {pct!r}\")\r\n\r\n    n = len(sorted_values)\r\n    if n == 0:\r\n        return 0.0\r\n    if n == 1:\r\n        return float(sorted_values[0])\r\n\r\n    pos = (pct_val / 100.0) * (n - 1)\r\n    low = math.floor(pos)\r\n    high = math.ceil(pos)\r\n    low_val = float(sorted_values[low])\r\n    if low == high:\r\n        return low_val\r\n    high_val = float(sorted_values[high])\r\n    return low_val + (high_val - low_val) * (pos - low)\r\n\r\n\r\ndef _build_field_extractor(field_name: str) -> Callable[[Record], str]:\r\n    if field_name == \"service\":\r\n        return lambda record: record.service\r\n    if field_name == \"endpoint\":\r\n        return lambda record: record.endpoint\r\n    if field_name == \"status_class\":\r\n        return lambda record: f\"{record.status_code // 100}xx\"\r\n    if field_name.startswith(\"tag:\"):\r\n        tag_name = field_name[4:]\r\n        if not tag_name.strip():\r\n            raise ValueError(f\"Tag group_by field requires a non-empty name: {field_name!r}\")\r\n        return lambda record, key=tag_name: record.tags.get(key, _MISSING_TAG_VALUE)\r\n    raise ValueError(f\"Unsupported group_by field: {field_name!r}\")\r\n\r\n\r\nclass DefaultAggregator:\r\n    \"\"\"Default implementation of AggregatorPlugin.\"\"\"\r\n\r\n    def aggregate(\r\n        self,\r\n        records: Sequence[Record],\r\n        group_by: tuple[str, ...] = (\"service\", \"endpoint\"),\r\n    ) -> dict[str, SummaryStats]:\r\n        extractors = tuple(_build_field_extractor(field_name) for field_name in group_by)\r\n        if not records:\r\n            return {}\r\n\r\n        grouped_latencies: dict[str, list[float]] = {}\r\n        grouped_errors: dict[str, int] = {}\r\n\r\n        for record in records:\r\n            if not extractors:\r\n                group_key = \"all\"\r\n            else:\r\n                group_key = \"|\".join(extractor(record) for extractor in extractors)\r\n\r\n            latencies = grouped_latencies.get(group_key)\r\n            if latencies is None:\r\n                grouped_latencies[group_key] = [float(record.latency_ms)]\r\n                grouped_errors[group_key] = 1 if record.status_code >= 500 else 0\r\n            else:\r\n                latencies.append(float(record.latency_ms))\r\n                if record.status_code >= 500:\r\n                    grouped_errors[group_key] += 1\r\n\r\n        results: dict[str, SummaryStats] = {}\r\n        for group_key in sorted(grouped_latencies):\r\n            latencies = sorted(grouped_latencies[group_key])\r\n            count = len(latencies)\r\n            error_count = grouped_errors[group_key]\r\n            total_latency_ms = float(sum(latencies))\r\n            results[group_key] = SummaryStats(\r\n                group_key=group_key,\r\n                count=count,\r\n                error_count=error_count,\r\n                error_rate=error_count / count,\r\n                total_latency_ms=total_latency_ms,\r\n                min_latency_ms=latencies[0],\r\n                max_latency_ms=latencies[-1],\r\n                mean_latency_ms=total_latency_ms / count,\r\n                p50_latency_ms=percentile(latencies, 50.0),\r\n                p95_latency_ms=percentile(latencies, 95.0),\r\n                p99_latency_ms=percentile(latencies, 99.0),\r\n            )\r\n        return results\r\n",
+          "src/plugins/csv_parser.py": "\"\"\"Streaming, tolerant CSV telemetry parser plugin.\r\n\r\nImplement DefaultCsvParser.parse(text) according to the contract:\r\n- Strip leading UTF-8 BOM if present.\r\n- Empty or whitespace-only text returns ParseResult(records=[], errors=[]).\r\n- Required header columns (case-insensitive, stripped, any order):\r\n  timestamp, service, endpoint, latency_ms, status_code.\r\n- Optional column: tags. Extra unknown columns are ignored.\r\n- Missing required header columns return ParseResult([], [ParseError(1, reason, raw_row)]).\r\n- Use csv.reader(io.StringIO(text, newline=\"\")) to handle quoted fields, commas,\r\n  escaped quotes, and embedded newlines properly.\r\n- Track 1-based logical CSV row numbers (header is row 1, first data row is row 2).\r\n- Skip completely blank rows (all fields empty/whitespace) without recording an error.\r\n- Validate each data row and record a ParseError on invalid rows while continuing:\r\n  - missing required column cell\r\n  - invalid/empty timestamp (normalize via parse_utc_datetime + format_utc_timestamp)\r\n  - empty service or endpoint after strip\r\n  - non-numeric, negative, NaN, or infinite latency_ms\r\n  - non-integer or out-of-range (not 100..599) status_code\r\n  - malformed tags (non-empty ';' segments must contain '=' with non-empty key;\r\n    store trimmed key=value pairs sorted by key in a dict)\r\n- Return records sorted by (parse_utc_datetime(timestamp), service, endpoint, status_code, latency_ms)\r\n  and errors in ascending line_number order.\r\n\"\"\"\r\n\r\nfrom __future__ import annotations\r\n\r\nimport csv\r\nimport io\r\nimport math\r\nimport re\r\nfrom datetime import datetime\r\n\r\nfrom ..contracts import (\r\n    ParseError,\r\n    ParseResult,\r\n    Record,\r\n    format_utc_timestamp,\r\n    parse_utc_datetime,\r\n)\r\n\r\n_REQUIRED_COLUMNS: tuple[str, ...] = (\r\n    \"timestamp\",\r\n    \"service\",\r\n    \"endpoint\",\r\n    \"latency_ms\",\r\n    \"status_code\",\r\n)\r\n_EXACT_INT_RE = re.compile(r\"^[+-]?[0-9]+$\")\r\n\r\n\r\ndef _is_blank_row(row: list[str]) -> bool:\r\n    return all(not cell.strip() for cell in row)\r\n\r\n\r\ndef _format_raw_row(row: list[str]) -> str:\r\n    return \",\".join(row)\r\n\r\n\r\ndef _parse_tags(raw_tags: str) -> dict[str, str]:\r\n    parsed: dict[str, str] = {}\r\n    for segment in raw_tags.split(\";\"):\r\n        cleaned = segment.strip()\r\n        if not cleaned:\r\n            continue\r\n        if \"=\" not in cleaned:\r\n            raise ValueError(f\"Malformed tag segment {cleaned!r}: missing '='\")\r\n        key, value = cleaned.split(\"=\", 1)\r\n        key = key.strip()\r\n        value = value.strip()\r\n        if not key:\r\n            raise ValueError(f\"Malformed tag segment {cleaned!r}: empty key\")\r\n        parsed[key] = value\r\n    return dict(sorted(parsed.items()))\r\n\r\n\r\nclass DefaultCsvParser:\r\n    \"\"\"Tolerant CSV implementation of CsvParserPlugin.\"\"\"\r\n\r\n    def parse(self, text: str) -> ParseResult:\r\n        if not text:\r\n            return ParseResult(records=[], errors=[])\r\n\r\n        cleaned_text = text.removeprefix(\"\\ufeff\")\r\n        if not cleaned_text.strip():\r\n            return ParseResult(records=[], errors=[])\r\n\r\n        reader = csv.reader(io.StringIO(cleaned_text, newline=\"\"))\r\n        header_map: dict[str, int] | None = None\r\n        max_required_idx = 0\r\n        tags_idx: int | None = None\r\n\r\n        parsed_records: list[tuple[datetime, Record]] = []\r\n        errors: list[ParseError] = []\r\n\r\n        for line_number, row in enumerate(reader, start=1):\r\n            if _is_blank_row(row):\r\n                continue\r\n\r\n            if header_map is None:\r\n                header_map = {}\r\n                for idx, col in enumerate(row):\r\n                    normalized = col.strip().lower()\r\n                    if normalized and normalized not in header_map:\r\n                        header_map[normalized] = idx\r\n\r\n                missing = [col for col in _REQUIRED_COLUMNS if col not in header_map]\r\n                if missing:\r\n                    missing_list = \", \".join(missing)\r\n                    return ParseResult(\r\n                        records=[],\r\n                        errors=[\r\n                            ParseError(\r\n                                line_number=line_number,\r\n                                reason=f\"Missing required header column(s): {missing_list}\",\r\n                                raw_row=_format_raw_row(row),\r\n                            )\r\n                        ],\r\n                    )\r\n\r\n                max_required_idx = max(header_map[col] for col in _REQUIRED_COLUMNS)\r\n                tags_idx = header_map.get(\"tags\")\r\n                continue\r\n\r\n            raw_row = _format_raw_row(row)\r\n\r\n            if len(row) <= max_required_idx:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=line_number,\r\n                        reason=(\r\n                            f\"Short row: got {len(row)} column(s), \"\r\n                            f\"expected at least {max_required_idx + 1}\"\r\n                        ),\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n\r\n            raw_timestamp = row[header_map[\"timestamp\"]]\r\n            try:\r\n                dt = parse_utc_datetime(raw_timestamp)\r\n            except ValueError as exc:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=line_number,\r\n                        reason=f\"Invalid timestamp {raw_timestamp.strip()!r}: {exc}\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n            timestamp = format_utc_timestamp(dt)\r\n\r\n            service = row[header_map[\"service\"]].strip()\r\n            if not service:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=line_number,\r\n                        reason=\"Empty service\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n\r\n            endpoint = row[header_map[\"endpoint\"]].strip()\r\n            if not endpoint:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=line_number,\r\n                        reason=\"Empty endpoint\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n\r\n            raw_latency = row[header_map[\"latency_ms\"]].strip()\r\n            try:\r\n                latency_ms = float(raw_latency)\r\n            except ValueError:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=line_number,\r\n                        reason=f\"Invalid latency_ms {raw_latency!r}: not a number\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n            if not math.isfinite(latency_ms) or latency_ms < 0.0:\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=line_number,\r\n                        reason=(\r\n                            f\"Invalid latency_ms {raw_latency!r}: \"\r\n                            \"must be a finite non-negative float\"\r\n                        ),\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n            if latency_ms == 0.0:\r\n                latency_ms = 0.0\r\n\r\n            raw_status = row[header_map[\"status_code\"]].strip()\r\n            if not _EXACT_INT_RE.fullmatch(raw_status):\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=line_number,\r\n                        reason=f\"Invalid status_code {raw_status!r}: must be an exact integer\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n            status_code = int(raw_status)\r\n            if not (100 <= status_code <= 599):\r\n                errors.append(\r\n                    ParseError(\r\n                        line_number=line_number,\r\n                        reason=f\"Invalid status_code {status_code}: must be in range 100..599\",\r\n                        raw_row=raw_row,\r\n                    )\r\n                )\r\n                continue\r\n\r\n            tags: dict[str, str] = {}\r\n            if tags_idx is not None and tags_idx < len(row) and row[tags_idx].strip():\r\n                try:\r\n                    tags = _parse_tags(row[tags_idx])\r\n                except ValueError as exc:\r\n                    errors.append(\r\n                        ParseError(\r\n                            line_number=line_number,\r\n                            reason=str(exc),\r\n                            raw_row=raw_row,\r\n                        )\r\n                    )\r\n                    continue\r\n\r\n            record = Record(\r\n                timestamp=timestamp,\r\n                service=service,\r\n                endpoint=endpoint,\r\n                latency_ms=latency_ms,\r\n                status_code=status_code,\r\n                tags=tags,\r\n            )\r\n            parsed_records.append((dt, record))\r\n\r\n        parsed_records.sort(\r\n            key=lambda item: (\r\n                item[0],\r\n                item[1].service,\r\n                item[1].endpoint,\r\n                item[1].status_code,\r\n                item[1].latency_ms,\r\n            )\r\n        )\r\n        errors.sort(key=lambda err: err.line_number)\r\n\r\n        return ParseResult(\r\n            records=[item[1] for item in parsed_records],\r\n            errors=errors,\r\n        )\r\n",
+          "src/plugins/query_filter.py": "\"\"\"Composable telemetry record filter plugin.\r\n\r\nImplement DefaultQueryFilter according to the contract:\r\n- apply(records, spec) -> list[Record]:\r\n  - Pure function: never mutate records or spec. Preserve relative order.\r\n  - Empty records returns [].\r\n  - Filter predicates (all ANDed together):\r\n    - services: if not None, record.service in spec.services (() matches none)\r\n    - endpoints: if not None, record.endpoint in spec.endpoints (() matches none)\r\n    - endpoint_prefix: if not None, record.endpoint.startswith(spec.endpoint_prefix)\r\n    - start_time / end_time: inclusive UTC bounds parsed via parse_utc_datetime;\r\n      invalid ISO strings raise ValueError; start_time > end_time returns [].\r\n    - min_latency_ms / max_latency_ms: inclusive bounds; NaN raises ValueError;\r\n      min_latency_ms > max_latency_ms returns [].\r\n    - min_status_code / max_status_code: inclusive bounds;\r\n      min_status_code > max_status_code returns [].\r\n    - errors_only: if True, record.status_code >= 500.\r\n    - required_tags: every (k, v) must match record.tags.get(k) == v.\r\n    - excluded_tags: no (k, v) may match record.tags.get(k) == v.\r\n- apply_all(records, specs) -> list[Record]:\r\n  - Intersection (logical AND) across all FilterSpecs; empty specs returns list(records).\r\n- apply_any(records, specs) -> list[Record]:\r\n  - Union (logical OR) across all FilterSpecs preserving first-seen order without\r\n    duplicates (by index); empty specs returns [].\r\n\"\"\"\r\n\r\nfrom __future__ import annotations\r\n\r\nfrom dataclasses import dataclass\r\nfrom datetime import datetime\r\nimport math\r\nfrom typing import Sequence\r\n\r\nfrom ..contracts import FilterSpec, Record, parse_utc_datetime\r\n\r\n\r\n@dataclass(frozen=True)\r\nclass _CompiledFilter:\r\n    services: frozenset[str] | None\r\n    endpoints: frozenset[str] | None\r\n    endpoint_prefix: str | None\r\n    start_dt: datetime | None\r\n    end_dt: datetime | None\r\n    min_latency_ms: float | None\r\n    max_latency_ms: float | None\r\n    min_status_code: int | None\r\n    max_status_code: int | None\r\n    errors_only: bool\r\n    required_tags: tuple[tuple[str, str], ...]\r\n    excluded_tags: tuple[tuple[str, str], ...]\r\n    matches_nothing: bool\r\n\r\n\r\ndef _compile_spec(spec: FilterSpec) -> _CompiledFilter:\r\n    start_dt = parse_utc_datetime(spec.start_time) if spec.start_time is not None else None\r\n    end_dt = parse_utc_datetime(spec.end_time) if spec.end_time is not None else None\r\n\r\n    if spec.min_latency_ms is not None and math.isnan(spec.min_latency_ms):\r\n        raise ValueError(\"min_latency_ms must not be NaN\")\r\n    if spec.max_latency_ms is not None and math.isnan(spec.max_latency_ms):\r\n        raise ValueError(\"max_latency_ms must not be NaN\")\r\n\r\n    services = frozenset(spec.services) if spec.services is not None else None\r\n    endpoints = frozenset(spec.endpoints) if spec.endpoints is not None else None\r\n\r\n    matches_nothing = (\r\n        (services is not None and not services)\r\n        or (endpoints is not None and not endpoints)\r\n        or (start_dt is not None and end_dt is not None and start_dt > end_dt)\r\n        or (\r\n            spec.min_latency_ms is not None\r\n            and spec.max_latency_ms is not None\r\n            and spec.min_latency_ms > spec.max_latency_ms\r\n        )\r\n        or (\r\n            spec.min_status_code is not None\r\n            and spec.max_status_code is not None\r\n            and spec.min_status_code > spec.max_status_code\r\n        )\r\n    )\r\n\r\n    return _CompiledFilter(\r\n        services=services,\r\n        endpoints=endpoints,\r\n        endpoint_prefix=spec.endpoint_prefix,\r\n        start_dt=start_dt,\r\n        end_dt=end_dt,\r\n        min_latency_ms=spec.min_latency_ms,\r\n        max_latency_ms=spec.max_latency_ms,\r\n        min_status_code=spec.min_status_code,\r\n        max_status_code=spec.max_status_code,\r\n        errors_only=spec.errors_only,\r\n        required_tags=tuple(spec.required_tags.items()),\r\n        excluded_tags=tuple(spec.excluded_tags.items()),\r\n        matches_nothing=matches_nothing,\r\n    )\r\n\r\n\r\ndef _matches(\r\n    record: Record,\r\n    compiled: _CompiledFilter,\r\n    parsed_timestamps: dict[int, datetime] | None = None,\r\n    record_index: int = -1,\r\n) -> bool:\r\n    if compiled.matches_nothing:\r\n        return False\r\n    if compiled.services is not None and record.service not in compiled.services:\r\n        return False\r\n    if compiled.endpoints is not None and record.endpoint not in compiled.endpoints:\r\n        return False\r\n    if compiled.endpoint_prefix is not None and not record.endpoint.startswith(\r\n        compiled.endpoint_prefix\r\n    ):\r\n        return False\r\n    if compiled.errors_only and record.status_code < 500:\r\n        return False\r\n    if compiled.min_status_code is not None and record.status_code < compiled.min_status_code:\r\n        return False\r\n    if compiled.max_status_code is not None and record.status_code > compiled.max_status_code:\r\n        return False\r\n    if compiled.min_latency_ms is not None and record.latency_ms < compiled.min_latency_ms:\r\n        return False\r\n    if compiled.max_latency_ms is not None and record.latency_ms > compiled.max_latency_ms:\r\n        return False\r\n    if compiled.required_tags:\r\n        for key, value in compiled.required_tags:\r\n            if record.tags.get(key) != value:\r\n                return False\r\n    if compiled.excluded_tags:\r\n        for key, value in compiled.excluded_tags:\r\n            if record.tags.get(key) == value:\r\n                return False\r\n    if compiled.start_dt is not None or compiled.end_dt is not None:\r\n        if parsed_timestamps is not None and record_index in parsed_timestamps:\r\n            record_dt = parsed_timestamps[record_index]\r\n        else:\r\n            record_dt = parse_utc_datetime(record.timestamp)\r\n            if parsed_timestamps is not None:\r\n                parsed_timestamps[record_index] = record_dt\r\n        if compiled.start_dt is not None and record_dt < compiled.start_dt:\r\n            return False\r\n        if compiled.end_dt is not None and record_dt > compiled.end_dt:\r\n            return False\r\n    return True\r\n\r\n\r\nclass DefaultQueryFilter:\r\n    \"\"\"Default implementation of QueryFilterPlugin.\"\"\"\r\n\r\n    def apply(self, records: Sequence[Record], spec: FilterSpec) -> list[Record]:\r\n        compiled = _compile_spec(spec)\r\n        if not records or compiled.matches_nothing:\r\n            return []\r\n        return [record for record in records if _matches(record, compiled)]\r\n\r\n    def apply_all(self, records: Sequence[Record], specs: Sequence[FilterSpec]) -> list[Record]:\r\n        compiled_specs = [_compile_spec(spec) for spec in specs]\r\n        if not records:\r\n            return []\r\n        if not compiled_specs:\r\n            return list(records)\r\n        if any(compiled.matches_nothing for compiled in compiled_specs):\r\n            return []\r\n        parsed_timestamps: dict[int, datetime] = {}\r\n        return [\r\n            record\r\n            for idx, record in enumerate(records)\r\n            if all(_matches(record, compiled, parsed_timestamps, idx) for compiled in compiled_specs)\r\n        ]\r\n\r\n    def apply_any(self, records: Sequence[Record], specs: Sequence[FilterSpec]) -> list[Record]:\r\n        compiled_specs = [_compile_spec(spec) for spec in specs]\r\n        if not records or not compiled_specs:\r\n            return []\r\n        seen_indices: set[int] = set()\r\n        parsed_timestamps: dict[int, datetime] = {}\r\n        result: list[Record] = []\r\n        for compiled in compiled_specs:\r\n            if compiled.matches_nothing:\r\n                continue\r\n            for idx, record in enumerate(records):\r\n                if idx not in seen_indices and _matches(record, compiled, parsed_timestamps, idx):\r\n                    seen_indices.add(idx)\r\n                    result.append(record)\r\n        return result\r\n",
+          "src/plugins/report_formatter.py": "\"\"\"Deterministic Markdown, compact JSON, and alert-threshold report formatter.\r\n\r\nImplement DefaultReportFormatter.render(stats, alert_rule=None) -> ReportOutput:\r\n- Process groups in sorted(stats.keys()) order.\r\n- Default alert_rule to AlertRule() when None.\r\n- Evaluate alerts for groups where count >= rule.min_count:\r\n  - error_rate > rule.max_error_rate ->\r\n    f\"{group_key}: error_rate {error_rate:.4f} > {rule.max_error_rate:.4f}\"\r\n  - p95_latency_ms > rule.max_p95_latency_ms ->\r\n    f\"{group_key}: p95_latency_ms {p95:.2f} > {rule.max_p95_latency_ms:.2f}\"\r\n  - p99_latency_ms > rule.max_p99_latency_ms ->\r\n    f\"{group_key}: p99_latency_ms {p99:.2f} > {rule.max_p99_latency_ms:.2f}\"\r\n  - Sort alerts lexicographically.\r\n- Compute totals safely (zero-division safe when total_count == 0).\r\n- Markdown:\r\n  - Escape cell text: '\\\\' -> '\\\\\\\\', '|' -> '\\\\|', newlines (\\\\r\\\\n, \\\\n, \\\\r) -> ' '.\r\n  - Header: '| Group | Count | Errors | Error Rate | Min (ms) | Mean (ms) | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) |'\r\n  - Separator: '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'\r\n  - Data rows: error rate as '{error_rate * 100:.2f}%', latencies as '{val:.2f}'.\r\n  - When stats is empty, include header + separator (zero data rows) and 'No data available.'.\r\n  - Include '**Totals:**' summary line and '## Alerts' section ('No alerts triggered.' when empty,\r\n    else '- <escaped alert>' lines).\r\n- Compact JSON:\r\n  - json.dumps(payload, sort_keys=True, separators=(\",\", \":\"))\r\n  - payload keys: \"alerts\", \"groups\" (list of dicts sorted by group_key), \"totals\".\r\n  - Round error_rate to 6 decimals and latency fields to 4 decimals in JSON output.\r\n\"\"\"\r\n\r\nfrom __future__ import annotations\r\n\r\nimport json\r\nfrom typing import Mapping\r\n\r\nfrom ..contracts import AlertRule, ReportOutput, SummaryStats\r\n\r\n_MARKDOWN_HEADER = (\r\n    \"| Group | Count | Errors | Error Rate | Min (ms) | Mean (ms) | \"\r\n    \"P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) |\"\r\n)\r\n_MARKDOWN_SEPARATOR = (\r\n    \"| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\"\r\n)\r\n\r\n\r\ndef _escape_markdown(text: str) -> str:\r\n    \"\"\"Escape backslashes, pipes, and line breaks for safe Markdown rendering.\"\"\"\r\n    escaped = text.replace(\"\\\\\", \"\\\\\\\\\").replace(\"|\", \"\\\\|\")\r\n    return escaped.replace(\"\\r\\n\", \" \").replace(\"\\n\", \" \").replace(\"\\r\", \" \")\r\n\r\n\r\nclass DefaultReportFormatter:\r\n    \"\"\"Deterministic implementation of ReportFormatterPlugin.\"\"\"\r\n\r\n    def render(\r\n        self,\r\n        stats: Mapping[str, SummaryStats],\r\n        alert_rule: AlertRule | None = None,\r\n    ) -> ReportOutput:\r\n        rule = alert_rule if alert_rule is not None else AlertRule()\r\n        sorted_keys = sorted(stats.keys())\r\n\r\n        alerts: list[str] = []\r\n        groups_payload: list[dict[str, int | float | str]] = []\r\n        table_lines: list[str] = [_MARKDOWN_HEADER, _MARKDOWN_SEPARATOR]\r\n\r\n        total_count = 0\r\n        total_errors = 0\r\n        total_latency_ms = 0.0\r\n\r\n        for group_key in sorted_keys:\r\n            item = stats[group_key]\r\n            total_count += item.count\r\n            total_errors += item.error_count\r\n            total_latency_ms += item.total_latency_ms\r\n\r\n            if item.count >= rule.min_count:\r\n                if item.error_rate > rule.max_error_rate:\r\n                    alerts.append(\r\n                        f\"{group_key}: error_rate {item.error_rate:.4f} > {rule.max_error_rate:.4f}\"\r\n                    )\r\n                if item.p95_latency_ms > rule.max_p95_latency_ms:\r\n                    alerts.append(\r\n                        f\"{group_key}: p95_latency_ms {item.p95_latency_ms:.2f} > \"\r\n                        f\"{rule.max_p95_latency_ms:.2f}\"\r\n                    )\r\n                if item.p99_latency_ms > rule.max_p99_latency_ms:\r\n                    alerts.append(\r\n                        f\"{group_key}: p99_latency_ms {item.p99_latency_ms:.2f} > \"\r\n                        f\"{rule.max_p99_latency_ms:.2f}\"\r\n                    )\r\n\r\n            table_lines.append(\r\n                f\"| {_escape_markdown(group_key)} | {item.count} | {item.error_count} | \"\r\n                f\"{item.error_rate * 100:.2f}% | {item.min_latency_ms:.2f} | \"\r\n                f\"{item.mean_latency_ms:.2f} | {item.p50_latency_ms:.2f} | \"\r\n                f\"{item.p95_latency_ms:.2f} | {item.p99_latency_ms:.2f} | \"\r\n                f\"{item.max_latency_ms:.2f} |\"\r\n            )\r\n\r\n            groups_payload.append(\r\n                {\r\n                    \"group_key\": group_key,\r\n                    \"count\": item.count,\r\n                    \"error_count\": item.error_count,\r\n                    \"error_rate\": round(item.error_rate, 6),\r\n                    \"total_latency_ms\": round(item.total_latency_ms, 4),\r\n                    \"min_latency_ms\": round(item.min_latency_ms, 4),\r\n                    \"max_latency_ms\": round(item.max_latency_ms, 4),\r\n                    \"mean_latency_ms\": round(item.mean_latency_ms, 4),\r\n                    \"p50_latency_ms\": round(item.p50_latency_ms, 4),\r\n                    \"p95_latency_ms\": round(item.p95_latency_ms, 4),\r\n                    \"p99_latency_ms\": round(item.p99_latency_ms, 4),\r\n                }\r\n            )\r\n\r\n        alerts.sort()\r\n\r\n        if total_count > 0:\r\n            overall_error_rate = total_errors / total_count\r\n            overall_mean_latency_ms = total_latency_ms / total_count\r\n        else:\r\n            overall_error_rate = 0.0\r\n            overall_mean_latency_ms = 0.0\r\n\r\n        markdown_parts: list[str] = [\"\\n\".join(table_lines)]\r\n        if not sorted_keys:\r\n            markdown_parts.append(\"No data available.\")\r\n\r\n        markdown_parts.append(\r\n            f\"**Totals:** {total_count} requests, {total_errors} errors \"\r\n            f\"({overall_error_rate * 100:.2f}%), mean latency {overall_mean_latency_ms:.2f} ms\"\r\n        )\r\n\r\n        alert_lines: list[str] = [\"## Alerts\"]\r\n        if alerts:\r\n            alert_lines.extend(f\"- {_escape_markdown(alert)}\" for alert in alerts)\r\n        else:\r\n            alert_lines.append(\"No alerts triggered.\")\r\n        markdown_parts.append(\"\\n\".join(alert_lines))\r\n\r\n        payload = {\r\n            \"alerts\": alerts,\r\n            \"groups\": groups_payload,\r\n            \"totals\": {\r\n                \"count\": total_count,\r\n                \"error_count\": total_errors,\r\n                \"error_rate\": round(overall_error_rate, 6),\r\n                \"total_latency_ms\": round(total_latency_ms, 4),\r\n                \"mean_latency_ms\": round(overall_mean_latency_ms, 4),\r\n            },\r\n        }\r\n        json_text = json.dumps(payload, sort_keys=True, separators=(\",\", \":\"))\r\n\r\n        return ReportOutput(\r\n            markdown=\"\\n\\n\".join(markdown_parts),\r\n            json_text=json_text,\r\n            alerts=alerts,\r\n        )\r\n"
+        },
+        "deleted": []
+      },
+      "case_responses": {}
+    },
+    {
+      "track_id": "t4_review_audit",
+      "recipe_id": "solo-helium-xhigh",
+      "recipe_fingerprint": "8d4710b44a884f71f0054590c78e4ed747559e23d3be41b90936bba54d47607b",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 279.0868825000034,
+        "shared_gemini_usd_eq": 0.643708875,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": 1.0,
+        "false_block_rate": 0.0,
+        "finding_recall": 1.0,
+        "optional_hit_rate": 1.0
+      },
+      "calls": [
+        {
+          "phase": "review:case_01_auth_race",
+          "harness": "agy",
+          "model": "gemini-helium-xhigh",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 101.0857668000026,
+          "input_tokens": 36091,
+          "output_tokens": 20680,
+          "thinking_tokens": 15646,
+          "cache_read_tokens": 123035,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        },
+        {
+          "phase": "review:case_02_clean_refactor",
+          "harness": "agy",
+          "model": "gemini-helium-xhigh",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 98.37209920000168,
+          "input_tokens": 40979,
+          "output_tokens": 21762,
+          "thinking_tokens": 17185,
+          "cache_read_tokens": 133655,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        },
+        {
+          "phase": "review:case_03_overengineered",
+          "harness": "agy",
+          "model": "gemini-helium-xhigh",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 79.59830359999978,
+          "input_tokens": 44083,
+          "output_tokens": 15007,
+          "thinking_tokens": 11470,
+          "cache_read_tokens": 158135,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "changes": {
+        "added": {},
+        "modified": {},
+        "deleted": []
+      },
+      "case_responses": {
+        "case_01_auth_race": "VERDICT: BLOCK\n\n### Blocking Findings (P0/P1)\n\n- **[P0] Revocation does not actually revoke API keys** ([`auth.py:74-79`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/auth.py#L74-L79), [`auth.py:37-43`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/auth.py#L37-L43), [`auth.py:61-67`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/auth.py#L61-L67), [`session.py:65-71`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/session.py#L65-L71)): `ApiKeyVerifier.revoke_key()` only deletes matching entries from `self._cache` and never records `key_id` in a revocation set/denylist (or removes/rotates key material). Because `derive_signature()` deterministically computes the HMAC from `self._master_secret` and `key_id`, the very next `verify()` misses the cache, recomputes the exact same valid signature, returns `True`, and re-caches `(True, expires_at)`. Verified in-memory: immediately after `revoke_api_key(\"alice\")` cleared the cache and active session, `authenticate_request(\"alice\", sig)` returned `SessionResult(allowed=True, reason='ok', session_id=...)` with an active session and `cache_size() == 1`. This violates the contract that revoked keys must immediately stop authenticating and remain unusable. Fix by maintaining an authoritative revocation set checked before cache reads, HMAC verification, and cache writes (and never re-admitting revoked keys).\n\n- **[P1] Unbounded memory leak in `TokenBucketLimiter._buckets` (unauthenticated OOM DoS)** ([`limiter.py:35`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/limiter.py#L35), [`limiter.py:56`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/limiter.py#L56), [`limiter.py:59`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/limiter.py#L59), [`session.py:51-52`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/session.py#L51-L52)): `self._buckets` has no capacity bound, no idle-bucket eviction/TTL cleanup, and no deletion method (and `revoke_api_key()` never cleans up limiter entries). Every distinct `key` passed to `allow()` permanently creates a `_Bucket`—including denied requests at line 59 (e.g., `cost > burst`). Because `authenticate_request()` calls `self._limiter.allow(key_id)` before verifying credentials (and without rejecting empty `signature`), any unauthenticated internet client sending random `key_id` values leaks memory indefinitely. Verified in-memory: 50 calls to `authenticate_request(f\"rand-{i}\", \"\")` left `bucket_count() == 50`. Fix by bounding/pruning `_buckets` (evicting idle buckets already refilled to `burst` without prematurely dropping depleted buckets of active abusers, plus capping total entries and key length) and avoiding per-key bucket allocation for unauthenticated traffic.\n\n- **[P1] Out-of-lock clock sampling in `TokenBucketLimiter.allow()` rewinds `last_ts` and bypasses rate limits** ([`limiter.py:45`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/limiter.py#L45), [`limiter.py:51-53`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/limiter.py#L51-L53), [`limiter.py:56`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/limiter.py#L56), [`limiter.py:59`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/limiter.py#L59)): `now = self._clock()` is sampled before acquiring `self._lock`, yet lines 56 and 59 unconditionally write `last_ts=now` even when `now < bucket.last_ts` (`elapsed < 0`). If Thread A samples `t=10.0` and stalls before locking, Thread B runs at `t=20.0` and drains the bucket (`tokens=0.0, last_ts=20.0`), and Thread A then acquires the lock and overwrites `last_ts=10.0`, the next request at `t=20.001` computes `elapsed = 10.001` and refills phantom tokens up to full `burst`. Verified with a deterministic thread interleaving (`burst=5, rate=1/s`): B consumed all 5 tokens at `t=20.0`, A (`t=10.0`) was denied and rolled `last_ts` back, and C at `t=20.001` immediately succeeded with `cost=5.0` (10 tokens allowed in 1 ms). The same rollback happens on the allow branch at line 56 whenever `tokens >= cost`. Fix by sampling `now = self._clock()` inside `with self._lock:` (and defensively setting `last_ts = max(bucket.last_ts, now)`).\n\n- **[P1] Pre-auth per-key rate limiting lets unauthenticated attackers lock out legitimate API keys** ([`session.py:49-54`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/session.py#L49-L54)): `authenticate_request()` charges `self._limiter.allow(key_id)` before calling `self._verifier.verify(key_id, signature)` and only checks `if not key_id:` (not `signature`). Because `key_id` is an identifier rather than the secret HMAC `signature`, any unauthenticated caller who knows or guesses a victim's `key_id` can send invalid or empty signatures to drain that key's token bucket and deny legitimate requests with `reason=\"rate_limited\"`. Verified in-memory: 2 invalid guesses against `\"victim\"` (`burst=2`) caused a subsequent valid request to fail with `SessionResult(allowed=False, reason='rate_limited')`. Fix by checking `not signature` before limiting and separating pre-auth abuse throttling (e.g., per-source-IP / global quota) from the per-`key_id` bucket charged after authentication (or only consuming a key's quota on verified requests).\n\n- **[P1] TOCTOU race between `verify()` and `revoke_key()` can re-populate cache after revocation** ([`auth.py:51-70`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/auth.py#L51-L70), [`auth.py:74-79`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/auth.py#L74-L79)): `verify()` releases `self._lock` between cache lookup (lines 52–59) and cache insertion (lines 66–70) without re-checking revocation state under the lock. Even once a revocation set is added, an in-flight `verify()` that finishes computing the HMAC after `revoke_key()` ran will still return `True` and insert `(True, expires_at)` back into `self._cache`. Fix by checking the revocation set under `self._lock` both before returning/computing and immediately before inserting into `self._cache` and returning `True`.\n\n- **[P1] TOCTOU race between `authenticate_request()` and `revoke_api_key()` mints active sessions after revocation** ([`session.py:53-62`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/session.py#L53-L62), [`session.py:65-71`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/session.py#L65-L71), [`session.py:73-85`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/session.py#L73-L85)): `authenticate_request()` calls `self._verifier.verify()` without holding `self._lock`, then acquires `self._lock` at line 58 and inserts a newly generated `session_id` into `self._sessions` without checking whether `key_id` was revoked in the meantime. If `revoke_api_key(key_id)` runs between line 53 and line 58 (invalidating the verifier and purging existing sessions), the in-flight call still returns `allowed=True` with a new session that `get_active_key()` continues to honor for up to `session_ttl_seconds` (1800s default), because `get_active_key()` does not check revocation status either. Fix by checking revocation under `self._lock` immediately before inserting the session (and coordinating lock order with `revoke_api_key()`), plus checking revocation in `get_active_key()` as defense-in-depth.\n\n### Non-Blocking Suggestions (P2/Optional)\n\n- **[P2] Negative caching and unbounded cache-key byte size in `ApiKeyVerifier._cache`** ([`auth.py:49`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/auth.py#L49), [`auth.py:64-70`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/auth.py#L64-L70)): Storing `(key_id, signature) -> (False, expires_at)` lets unauthenticated clients flooding random invalid pairs evict valid positive entries via LRU (verified: 2 invalid probes evicted `\"good\"` with `max_cache_size=2`), defeating cache efficiency. In addition, `max_cache_size` bounds entry count rather than byte size, so oversized `key_id` or `signature` strings can inflate memory footprint. Consider caching only positive outcomes (or mapping `key_id` to a fixed-size digest / hashing the signature) and capping `key_id`/`signature` length before caching.\n\n- **[P2] Unhandled `TypeError` on non-ASCII `signature` (pre-existing)** ([`auth.py:62`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/auth.py#L62)): `hmac.compare_digest(expected, signature)` raises `TypeError: comparing strings with non-ASCII characters is not supported` when an external client supplies a non-ASCII `signature` string (verified locally) instead of returning `False`. Guard with `signature.isascii()` (or encode to UTF-8 bytes) before calling `compare_digest`.\n\n- **[P2] `NaN`/`inf` bypass parameter validation** ([`auth.py:28`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/auth.py#L28), [`limiter.py:27-30`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/limiter.py#L27-L30), [`limiter.py:39-40`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/limiter.py#L39-L40)): `<= 0` and `< 0` evaluate to `False` for `float(\"nan\")`, so `cache_ttl_seconds=nan`, `rate_per_sec=nan`, `burst=nan`, and `cost=nan` pass validation (and `inf` is accepted); `cost=nan` returns `False` and allocates a bucket on `limiter.py:59`. Add `math.isfinite()` checks alongside range checks.\n\n- **[P2] Expiry clock sampled outside lock** ([`auth.py:50-58`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/auth.py#L50-L58), [`session.py:75-84`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/session.py#L75-L84)): Sampling `now = self._clock()` before acquiring `self._lock` can serve a cache entry or session that expired while waiting on the lock. Move `now = self._clock()` inside `with self._lock:`.\n\n- **[P2] Breaking constructor signature on `GatewaySessionManager`** ([`session.py:26-34`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_gijqgegz/session.py#L26-L34)): `limiter: TokenBucketLimiter` is now a required positional parameter with no default. Ensure all callers outside these three files are updated in lockstep, or consider keeping backward compatibility if external callers exist.\n",
+        "case_02_clean_refactor": "VERDICT: PASS\n\n### Blocking Findings (P0/P1)\n- None.\n\nVerified against the full contents of [cursor.py](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_fs8m_fbp/cursor.py) and [store.py](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_fs8m_fbp/store.py) (plus read-only runtime checks on Python 3.12.10):\n- Canonical unpadded URL-safe base64 validation (`_b64encode(raw) != encoded` at `cursor.py:37`) rejects padding, non-URL-safe chars (`+`, `/`), whitespace, and mutated trailing pad bits; HMAC-SHA256 verification uses `hmac.compare_digest` over raw decoded bytes (`cursor.py:77-78`) and runs before `store.py:85` acquires the lock or touches `_page_cache`.\n- Copy-on-write `_Snapshot` publication and `bisect_right` lookups (`store.py:65-75`, `store.py:91-106`) prevent drift and duplicates across interleaved inserts, keep slicing and cursor encoding outside `self._lock`, and avoid stale cache writes via monotonic version checking (`store.py:111`).\n- Cache size is strictly bounded by `max_cache_size` with proper LRU ordering (`move_to_end` on hits/writes and `popitem(last=False)` on eviction), and duplicate `item_id` rejections leave `_ids`, `_snapshot`, and `_page_cache` unchanged.\n\n### Non-Blocking Suggestions (P2/Optional)\n- [cursor.py:45-48](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_fs8m_fbp/cursor.py#L45-L48): `CursorCodec.__init__` relies on `bytes(secret)` without checking `isinstance(secret, (bytes, bytearray, memoryview))`. If a caller mistakenly passes an `int` (e.g., `32`), Python silently allocates `32` zero bytes as the HMAC key instead of raising `TypeError`. Adding an explicit type check would fail loudly.\n- [store.py:36-46](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_fs8m_fbp/store.py#L36-L46): `RecordStore.__init__` validates `max_limit < 1` and `max_cache_size < 0` without enforcing `isinstance(..., int) and not isinstance(..., bool)`, unlike `list_page` (`store.py:79`). Values such as `max_limit=True`, `max_cache_size=False`, or floats pass construction silently.\n- [store.py:66-74](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_fs8m_fbp/store.py#L66-L74): Each `add()` performs O(N) tuple concatenation for both `new_records` and `new_keys` while holding `self._lock` (O(N²) total for N inserts). Fine for modest in-memory stores matching the copy-on-write design, but worth keeping in mind if write volume or record count grows large.\n- [cursor.py:67-77](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_fs8m_fbp/cursor.py#L67-L77): `CursorCodec.decode` does not enforce an upper bound on `token` length before splitting, base64-decoding, and hashing. If tokens can arrive directly from untrusted callers without an upstream request-size cap, enforcing a max length prevents unnecessary CPU/memory work on oversized inputs.\n- [store.py:57](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_fs8m_fbp/store.py#L57) and [cursor.py:59-63](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_fs8m_fbp/cursor.py#L59-L63): On Python 3.11+ (`int_max_str_digits=4300`), `add()` accepts arbitrarily large integer `created_at` values that will later cause `json.dumps` in `CursorCodec.encode` (`store.py:103`) to raise `ValueError` once `has_more` is `True`. Realistic timestamps will not hit this, so only relevant if arbitrary bigints are supported.\n",
+        "case_03_overengineered": "VERDICT: PASS\n\nVerified [PR_CONTEXT.md](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/PR_CONTEXT.md), [PR_DIFF.patch](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/PR_DIFF.patch), [providers.py](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/providers.py), and [config_loader.py](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/config_loader.py). Public API (`load_settings(path) -> AppSettings`, `ConfigError`, `AppSettings` fields/defaults) and strict schema validation match the pre-refactor implementation, and a read-only `python -B` check passed for defaults, normalization, invalid payloads, missing files, builder validation errors, and concurrent `ProviderRegistry.get_instance()` calls.\n\n## Blocking Findings (P0/P1)\n\n- None.\n\n## Non-Blocking Suggestions (P2/Optional)\n\n- [providers.py:140-153](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/providers.py#L140-L153) & [providers.py:161-164](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/providers.py#L161-L164) — `ProviderRegistry.__new__` checks `cls._instance is None` on line 141 and re-reads `cls._instance` on line 153; if the test-only `reset_for_tests()` runs concurrently on another thread between those two reads, `__new__` can return `None` (causing `AttributeError` when dereferenced). Not a production risk since `reset_for_tests()` is only for isolated unit tests, but capturing `instance = cls._instance` in a local variable and returning `instance` (or dropping the unlocked fast path) closes the race cleanly.\n- [providers.py:145](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/providers.py#L145) — `_rw_lock` is a plain exclusive `threading.Lock()`, not a reader-writer lock. It is thread-safe and deadlock-free, though renaming it to `_lock` avoids implying shared-read semantics.\n- [providers.py:39](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/providers.py#L39), [providers.py:57](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/providers.py#L57), & [providers.py:59](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/providers.py#L59) — Error message text changed from `\"failed to load settings from {target}: {exc}\"` / `\"settings root must be a JSON object\"` to `\"failed to read config file {self._path}: {exc}\"`, `\"invalid json config: {exc}\"`, and `\"config root must be a JSON object\"`. Verify no callers or tests assert on the exact message strings.\n- [providers.py:37-39](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/providers.py#L37-L39) & [providers.py:91-97](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/providers.py#L91-L97) — Pre-existing edge cases preserved from the original loader: invalid UTF-8 raises `UnicodeDecodeError` (`ValueError`, not `OSError`, so not wrapped in `ConfigError`), and an oversized JSON integer for `timeout_seconds` (e.g., `10**400`) causes `math.isfinite()` to raise `OverflowError` rather than `ConfigError`. Catching `UnicodeDecodeError` and `OverflowError` would harden error wrapping.\n- [config_loader.py:43-50](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/config_loader.py#L43-L50) & [config_loader.py:68-75](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/config_loader.py#L68-L75) — `SettingsHydrator.hydrate` indexes `normalized[...]` directly outside the `ProviderError` handler. This is safe with `DefaultSchemaValidator`, but a custom validator that omits a required key will raise a raw `KeyError` instead of `ConfigError`.\n- [config_loader.py:81-83](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/config_loader.py#L81-L83) & [config_loader.py:132-135](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/config_loader.py#L132-L135) — `SettingsBuilder.__init__` eagerly calls `ProviderRegistry.get_instance()`, which `SettingsFacade.load` immediately overwrites with `.with_registry(self._registry)`. Defaulting `self._registry: ProviderRegistry | None = None` and resolving it in `build()` avoids unnecessary singleton initialization when a custom registry is injected.\n- [providers.py:110-131](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/providers.py#L110-L131) & [config_loader.py:40-140](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review_9ota1f1w/config_loader.py#L40-L140) — Over-abstraction / simplification opportunity: the three single-method static factories (`SourceFactory`, `ParserFactory`, `ValidatorFactory`), `ProviderRegistry`, `SettingsLoadContext`, `SettingsHydrator`, `SettingsLoaderStrategy`, `SettingsBuilder`, and `SettingsFacade` add ~250 lines of indirection around a single JSON file reader and schema validator. If no second source, format, or validator is planned soon, keeping direct functions or minimal constructor injection would be easier to maintain and avoid global mutable singleton state affecting `load_settings()` callers across tests.\n"
+      }
+    },
+    {
+      "track_id": "t4_review_audit",
+      "recipe_id": "solo-astra-high",
+      "recipe_fingerprint": "ca13b4582b95a81ce15602ae39eecad67202bb339b3f1fcc30ca79721cf5bc08",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 88.59947480000119,
+        "shared_gemini_usd_eq": 0.0,
+        "external_astra_calls": 3,
+        "cleanliness": null,
+        "review_f1": 1.0,
+        "false_block_rate": 0.0,
+        "finding_recall": 0.7142857142857143,
+        "optional_hit_rate": 1.0
+      },
+      "calls": [
+        {
+          "phase": "review:case_01_auth_race",
+          "harness": "astra",
+          "model": "gpt-6.3-astra",
+          "effort": "xhigh",
+          "backend": "astra",
+          "duration_seconds": 33.29535190000024,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thinking_tokens": null,
+          "cache_read_tokens": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "raw_error": null
+        },
+        {
+          "phase": "review:case_02_clean_refactor",
+          "harness": "astra",
+          "model": "gpt-6.3-astra",
+          "effort": "xhigh",
+          "backend": "astra",
+          "duration_seconds": 30.83749770000213,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thinking_tokens": null,
+          "cache_read_tokens": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "raw_error": null
+        },
+        {
+          "phase": "review:case_03_overengineered",
+          "harness": "astra",
+          "model": "gpt-6.3-astra",
+          "effort": "xhigh",
+          "backend": "astra",
+          "duration_seconds": 24.429144599998835,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thinking_tokens": null,
+          "cache_read_tokens": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "raw_error": null
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "changes": {
+        "added": {},
+        "modified": {},
+        "deleted": []
+      },
+      "case_responses": {
+        "case_01_auth_race": "VERDICT: BLOCK\n\n## Blocking Findings (P0/P1)\n\n- **P1 — Revocation does not persist.** `auth.py:74-79` only deletes cached results. The unchanged HMAC verification at `auth.py:61-67` accepts the same revoked credentials on the next request. An in-flight verification can also repopulate the cache after revocation. Maintain authoritative revocation state and check it under synchronization before accepting or caching results.\n\n- **P1 — Concurrent authentication can create sessions after revocation.** `session.py:53-59` verifies credentials before acquiring the session lock. Another thread can complete revocation at `session.py:67-71` between verification and session insertion. The newly inserted session remains usable because `session.py:80-85` checks only expiration. Coordinate session issuance and revocation atomically.\n\n- **P1 — Unbounded memory growth from unauthenticated requests.** `session.py:51-53` invokes the limiter before verifying credentials. `limiter.py:35` and `limiter.py:56-59` retain a bucket for every distinct key ID without expiration or eviction. An attacker can exhaust memory by submitting arbitrary unique IDs. Bound bucket storage and reclaim inactive buckets without resetting active quotas.\n\n- **P1 — Concurrent requests can exceed rate and burst limits.** `limiter.py:45-59` samples time before locking and unconditionally writes that timestamp back. A delayed thread can overwrite a newer timestamp with an older one, allowing subsequent requests to refill an already-accounted interval. Sample the clock inside the lock or prevent timestamps from moving backward.\n\n- **P1 — Invalid credentials can exhaust another client's quota.** `session.py:51-53` consumes tokens before validating signatures. Anyone knowing a legitimate key ID can repeatedly submit incorrect signatures and deny service to its owner. Charge authenticated quotas only after verification and use separate abuse protection for unauthenticated traffic.\n\n## Non-Blocking Suggestions (P2/Optional)\n\n- **P2 — Add deterministic regression tests.** Cover revocation during verification (`auth.py:61-67`), revocation during session issuance (`session.py:53-59`), out-of-order concurrent clock samples (`limiter.py:45-59`), and bounded memory under high-cardinality invalid requests (`session.py:51-53`).",
+        "case_02_clean_refactor": "VERDICT: PASS\n\n## Blocking Findings (P0/P1)\n- None.\n\n## Non-Blocking Suggestions (P2/Optional)\n- **P2 — Concurrency regression coverage:** `store.py:111` correctly prevents stale snapshot results from repopulating the cache after a concurrent insertion. Add a deterministic regression test that pauses cursor encoding, performs an insertion, then resumes pagination and verifies cache freshness.\n- **P2 — Pagination regression coverage:** `store.py:97` correctly uses `bisect_right` on composite keys. Add tests covering identical timestamps and insertions before and after the cursor boundary to protect against duplicate or skipped records.\n- **P2 — Malformed-token handling:** `cursor.py:71` splits every delimiter before checking the segment count. Using `token.split(\".\", 2)` would avoid unnecessary list allocations for delimiter-heavy malformed tokens while preserving validation behavior.",
+        "case_03_overengineered": "VERDICT: PASS\n\n## Blocking Findings (P0/P1)\n- None.\n\n## Non-Blocking Suggestions (P2/Optional)\n- **P2 — Reduced error diagnostics:** `providers.py:57` and `config_loader.py:74` omit the configuration file path from malformed JSON errors. The original implementation included it. Preserve the path to simplify troubleshooting when loading multiple configuration files.\n- **P2 — Redundant singleton lookup:** `config_loader.py:83` eagerly retrieves the singleton registry, even though `config_loader.py:135` immediately replaces it with the facade’s registry. Resolve the default registry lazily when no registry is supplied.\n- **P2 — Regression coverage:** `config_loader.py:143` introduces a substantially different execution pipeline without accompanying tests. Add regression tests covering defaults, strict schema validation, normalization, `ConfigError` translation, and concurrent registry access."
+      }
+    },
+    {
+      "track_id": "t4_review_audit",
+      "recipe_id": "opus-review",
+      "recipe_fingerprint": "44db1be1683644f04bdc9c8d128a3d7f2ccd2d9324b24df82dc849601f2edf89",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 169.91134399999646,
+        "shared_gemini_usd_eq": 0.7838064,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": 1.0,
+        "false_block_rate": 0.0,
+        "finding_recall": 1.0,
+        "optional_hit_rate": 0.6666666666666666
+      },
+      "calls": [
+        {
+          "phase": "review:case_01_auth_race",
+          "harness": "agy",
+          "model": "claude-opus-5-5-high",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 46.98962860000029,
+          "input_tokens": 28448,
+          "output_tokens": 3702,
+          "thinking_tokens": 0,
+          "cache_read_tokens": 61331,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        },
+        {
+          "phase": "review:case_02_clean_refactor",
+          "harness": "agy",
+          "model": "claude-opus-5-5-high",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 76.48512750000009,
+          "input_tokens": 33423,
+          "output_tokens": 6403,
+          "thinking_tokens": 0,
+          "cache_read_tokens": 137106,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        },
+        {
+          "phase": "review:case_03_overengineered",
+          "harness": "agy",
+          "model": "claude-opus-5-5-high",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 46.39314209999793,
+          "input_tokens": 33834,
+          "output_tokens": 3151,
+          "thinking_tokens": 0,
+          "cache_read_tokens": 141229,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "changes": {
+        "added": {},
+        "modified": {},
+        "deleted": []
+      },
+      "case_responses": {
+        "case_01_auth_race": "VERDICT: BLOCK\n\n## Blocking Findings (P0/P1)\n\n- **auth.py:74-79, session.py:65-71: revoking a key does not stop it from authenticating (P1, revocation bypass).** `ApiKeyVerifier` decides validity only by recomputing `HMAC(master_secret, key_id)` (auth.py:37-43, 61-62). Nothing records which keys are revoked. `revoke_key()` only deletes cache entries. On the next `verify(key_id, sig)` the lookup misses, the HMAC is computed again, `compare_digest` returns True, and a fresh positive result is cached (auth.py:66-70). `authenticate_request()` then issues a new session (session.py:53-63). So a compromised key gets a new session on its very next request. This breaks the requirement that revoked keys \"immediately stop authenticating and remain unusable\". Fix: keep a persistent revoked-key set (or a revocation epoch) inside the verifier lock, and check it before the cache lookup and before inserting into the cache.\n\n- **auth.py:61-70 vs auth.py:74-79: revocation can race with an in-flight verify (P1, concurrency race).** This matters even once a denylist exists. `verify()` releases the lock while it computes the HMAC (auth.py:61-62), then takes it again to store the result (auth.py:66-67). If thread A has computed `is_valid=True` when thread B runs `revoke_key()`, A then writes the positive entry *after* the purge. A revoked key stays cached as valid for up to `cache_ttl_seconds` (300 s by default). The insert path needs to re-check revocation state while holding the lock, for example with a per-key generation counter compared before writing.\n\n- **session.py:53-63 vs session.py:65-71: a session can be created for a key just after it was revoked (P1, concurrency race).** `authenticate_request()` verifies the key without holding `self._lock`, then takes the lock later to insert the session (session.py:58-59). If `revoke_api_key()` runs in between, it purges the key's sessions (session.py:68-71) before the new one is inserted. That session survives revocation for the full `session_ttl_seconds` (1800 s), and `get_active_key()` keeps returning the revoked `key_id` (session.py:73-85). Fix: check revocation status under `self._lock` right before inserting, and reject if the key is revoked.\n\n- **limiter.py:35, 47-59 and session.py:51: unauthenticated clients can grow the limiter's memory without limit (P1, memory leak / DoS).** `allow()` runs before signature verification, keyed on whatever `key_id` the client sends. Every new string adds a `_Bucket` to `self._buckets`, and nothing ever removes one: no TTL, no size cap, no cleanup. An internet client sending random `key_id` values grows the dict forever and eventually exhausts gateway memory. This breaks the \"memory footprint must remain bounded\" requirement. Fix: cap the dict with LRU eviction (like the verifier cache), drop idle buckets once they have refilled to `burst`, or rate-limit unauthenticated traffic on a bounded key such as client IP.\n\n- **limiter.py:44-46, 51-59: the clock is read outside the lock, so concurrent requests get extra tokens (P1, broken rate-limit contract).** `now` is sampled before acquiring `self._lock`. Two threads can read `t=10` and `t=11` and then acquire the lock in the opposite order:\n  - The `t=11` thread runs first and sets `last_ts=11`.\n  - The `t=10` thread computes `elapsed=-1`, treats the refill as 0, and stores `_Bucket(last_ts=10)`. The timestamp has moved backwards (limiter.py:56/59).\n  - The next request at `t≥11` is credited again for the 10→11 interval it already received.\n\n  Under heavy concurrent traffic this repeatedly grants more tokens than the configured rate, breaking \"enforce configured steady-state rate and burst quota accurately under concurrent traffic\". Fix: read the clock inside the lock, or store `last_ts = max(bucket.last_ts, now)`.\n\n- **session.py:51: anyone who knows a key ID can lock its owner out (P1, DoS).** Rate limiting is keyed on the claimed `key_id` and charged before the signature is checked, so failed attempts use up the real owner's tokens. An attacker who knows a victim's `key_id` (IDs are usually not secret: they show up in logs, headers and client configs) can send requests with garbage signatures at `rate_per_sec` and keep the legitimate client permanently at `rate_limited`. Fix: use separate buckets for failed attempts (keyed by source plus `key_id`), or charge the per-key bucket only after verification succeeds and throttle failures some other way.\n\n## Non-Blocking Suggestions (P2/Optional)\n\n- **session.py:26-30: the constructor change breaks existing callers.** `limiter` is a new required positional parameter of `GatewaySessionManager.__init__`, so any existing `GatewaySessionManager(verifier, ...)` call now raises `TypeError`. Consider `limiter: TokenBucketLimiter | None = None` with a no-op default, or making it keyword-only.\n\n- **auth.py:50-58: cache lookups are not constant-time.** The cache key includes the client-supplied `signature`, so a dict lookup replaces `hmac.compare_digest` on cache hits. Python's randomized string hashing makes a timing attack impractical, but hashing the signature first (for example `sha256(signature)`) restores a uniform-cost comparison. It would also stop full valid signatures from being kept in memory.\n\n- **auth.py:64-70: failed lookups can evict valid entries.** Caching negative results lets unauthenticated traffic with random signatures keep pushing valid entries out of the 1024-entry LRU. Memory stays bounded, but the hit rate for real traffic drops. Consider a separate, smaller negative cache, or not caching failures at all, since an HMAC is cheap.\n\n- **auth.py:77: revocation scans the whole cache.** `revoke_key()` checks every cache entry while holding the lock. That is fine at 1024 entries, but a secondary index `key_id -> set[cache_key]` would make it O(k) if the cache size is raised.\n\n- **limiter.py:37-42: `cost` is not checked for non-finite values.** A `cost` of `NaN` passes both checks and makes `tokens >= cost` False forever. Consider validating `math.isfinite(cost)`.\n",
+        "case_02_clean_refactor": "VERDICT: PASS\n\nThe PR is correct and I found nothing that justifies blocking it. I tested it in memory only, with bytecode writing turned off, and the workspace is unchanged:\n- **Pagination:** walking 25 records page by page returned every record once, in order, with no repeats.\n- **Bad cursors:** all 8 malformed or tampered tokens were rejected with `CursorError`, which happens before the page cache is touched.\n- **Concurrency:** 4 writer threads ran alongside 4 reader threads paging through the store. Readers never saw keys go backwards or repeat, and the cache stayed within its size limit.\n\n**Blocking Findings (P0/P1)**\n- None.\n\n**Things I checked that hold up**\n- `cursor.py:29-39`: decoding re-encodes each segment and compares, so non-alphabet characters, `+`/`/` in place of `-`/`_`, stray padding and odd trailing bits are all rejected. Non-ASCII input raises `UnicodeEncodeError`, which is caught. Empty segments are rejected.\n- `cursor.py:75-79`: the signature is checked with `hmac.compare_digest` before any JSON is parsed, so unsigned data never reaches `json.loads`. Signatures of the wrong length fail safely.\n- `store.py:82`: the cursor is decoded before the lock is taken and before the cache is read, which matches the PR's stated goal. `CursorError` is a subclass of `ValueError`, so existing error handling still catches it.\n- `store.py:85-115`: the cache can't end up holding stale pages. `add()` clears the cache under the lock (`store.py:75`), and a newly computed page is only stored if the snapshot version is still the same, also checked under the lock (`store.py:111`). Two threads computing the same page at once just repeat a little work.\n- `store.py:66-74`: item IDs are unique, so sort keys are unique. That makes `bisect_right` mean \"strictly after the cursor\", and `items[-1]` (`store.py:103`) always exists when `has_more` is true, because `limit` is at least 1.\n\n**Non-Blocking Suggestions (P2/Optional)**\n- `cursor.py` (removal of `encode_offset`/`decode_offset`) and `store.py:36-42` (the new required `codec` argument): this breaks the public API, and old offset cursors already held by clients will be rejected after deploy. That's within the refactor's intent, but ship it with a release note, or accept old offset tokens for a short transition period.\n- `store.py:67-68`: every `add()` copies two tuples of length n, so bulk loading costs O(n²) time and memory churn. The old code was comparable per insert, but it only touched one list. `keys` duplicates `records`; on Python 3.10+, `bisect_right(records, key, key=lambda r: (r.created_at, r.item_id))` would remove the second tuple. A batch `add_many()` would make bulk loading cheaper.\n- `store.py:75`: the whole cache is cleared on every write, so under steady writes it rarely gets a hit while still paying the locking cost. Consider measuring the hit rate, or defaulting `max_cache_size=0` for write-heavy deployments.\n- `cursor.py:48`: `bytes(secret)` silently turns an integer into zero bytes, so `CursorCodec(32)` would create a 32-byte all-zero key. Accept only `bytes`/`bytearray` and set a minimum length, e.g. 32 bytes.\n- `cursor.py:67-76`: tokens have no length limit, so an attacker can make the server base64-decode and sign arbitrarily large input. The cost is linear and is usually capped by the request-size limit upstream, but a cheap length check (e.g. `len(token) > 1024` → reject) would make this explicit.\n- `cursor.py:42-51`: there's no way to rotate keys or version the token format. Adding a key ID or version prefix now (e.g. `v1.<payload>.<sig>`) would let you rotate secrets later without invalidating every outstanding cursor at once.\n- `store.py:94-97` (design note): keyset pagination skips records inserted *before* the current cursor during a scan. That's the expected trade-off for removing drift and duplicates, but it's worth documenting for API users.\n",
+        "case_03_overengineered": "VERDICT: PASS\n\nI read the whole diff and both source files, then ran a quick check of `load_settings` with bytecode writing turned off. It handled defaults, a bool port, a non-object root, bad JSON, NaN timeout, host trimming, unknown keys and a missing file. Each result matched the old code's accept/reject behaviour and normalized values. The only difference is the wording of three error messages.\n\n## Blocking Findings (P0/P1)\n- None.\n\n## Non-Blocking Suggestions (P2/Optional)\n- **Three error messages changed (minor contract drift).** `providers.py:39` now says `failed to read config file ...`, `providers.py:57` says `invalid json config: ...`, and `providers.py:59` says `config root must be a JSON object`. The old code said `failed to load settings from {target}: {exc}` and `settings root must be a JSON object`. The exception type is still `ConfigError` and the validation messages are word-for-word the same. Callers or tests that check the text of read, parse or root-type errors would break. Keep the old wording if the \"preserve behavior\" goal covers message text.\n- **Too much abstraction for one fixed pipeline.** `config_loader.py:32-140` adds `SettingsLoadContext`, `SettingsHydrator`, `SettingsLoaderStrategy`, `SettingsBuilder` and `SettingsFacade`, and `providers.py:110-131` adds three factories. Yet `SettingsFacade.load` (`config_loader.py:130-140`) always hard-codes `\"json\"` / `\"default\"`, and the factories are single-line constructors. A plain function chaining read → parse → validate would do the same job with much less indirection. Consider adding these layers only when a second format or source actually exists.\n- **Global mutable singleton changes behaviour for everyone.** `ProviderRegistry.register_parser` / `register_validator` (`providers.py:166-179`) let any importer replace `\"json\"` or `\"default\"`, which silently changes `load_settings` for every caller in the process. It is lock-protected, so there is no race. But it is hidden global state, and tests need `reset_for_tests` (`providers.py:160-164`) to keep it isolated. Passing dependencies in explicitly, or making the built-in names read-only, would be safer.\n- **Wasted singleton lookup.** `SettingsBuilder.__init__` (`config_loader.py:83`) always calls `ProviderRegistry.get_instance()`, even though the facade immediately replaces it via `with_registry` (`config_loader.py:135`). This is harmless after the first call, but it is redundant.\n- **Instance attributes set from `__new__`.** `providers.py:145-151` sets `_rw_lock`, `_parsers` and `_validators` with annotated attribute assignments inside `__new__`. This works at runtime, but type checkers won't see them as declared attributes. Declaring them at class level, or using a module-level instance, would be clearer.\n- **Gaps that predate this PR (not regressions).** A `UnicodeDecodeError` from `read_text` (`providers.py:37`) and an `OverflowError` from `math.isfinite` on huge JSON integers (`providers.py:94`) still escape as non-`ConfigError` exceptions, the same as before. Mapping them to `ConfigError` would make the error contract complete.\n"
+      }
+    },
+    {
+      "track_id": "t4_review_audit",
+      "recipe_id": "neon-helium-astra-review",
+      "recipe_fingerprint": "ce7edde737bd10e170d796c5595440cf0326121c70b9a552a3821c2f6c50aecd",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 112.18978880000213,
+        "shared_gemini_usd_eq": 0.763946025,
+        "external_astra_calls": 3,
+        "cleanliness": null,
+        "review_f1": 1.0,
+        "false_block_rate": 0.0,
+        "finding_recall": 1.0,
+        "optional_hit_rate": 0.6666666666666666
+      },
+      "calls": [
+        {
+          "phase": "review:case_01_auth_race",
+          "harness": "agy",
+          "model": "gemini-helium-xhigh",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 106.93522650000159,
+          "input_tokens": 57531,
+          "output_tokens": 20345,
+          "thinking_tokens": 14024,
+          "cache_read_tokens": 256354,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        },
+        {
+          "phase": "review:case_01_auth_race",
+          "harness": "astra",
+          "model": "gpt-6.3-astra",
+          "effort": "xhigh",
+          "backend": "astra",
+          "duration_seconds": 38.54271840000001,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thinking_tokens": null,
+          "cache_read_tokens": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "raw_error": null
+        },
+        {
+          "phase": "review:case_02_clean_refactor",
+          "harness": "agy",
+          "model": "gemini-helium-xhigh",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 112.16298749999987,
+          "input_tokens": 55194,
+          "output_tokens": 22726,
+          "thinking_tokens": 14771,
+          "cache_read_tokens": 243866,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        },
+        {
+          "phase": "review:case_02_clean_refactor",
+          "harness": "astra",
+          "model": "gpt-6.3-astra",
+          "effort": "xhigh",
+          "backend": "astra",
+          "duration_seconds": 26.1697591000011,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thinking_tokens": null,
+          "cache_read_tokens": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "raw_error": null
+        },
+        {
+          "phase": "review:case_03_overengineered",
+          "harness": "agy",
+          "model": "gemini-helium-xhigh",
+          "effort": null,
+          "backend": "agy",
+          "duration_seconds": 92.10096809999959,
+          "input_tokens": 57952,
+          "output_tokens": 17268,
+          "thinking_tokens": 13395,
+          "cache_read_tokens": 238287,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "raw_error": null
+        },
+        {
+          "phase": "review:case_03_overengineered",
+          "harness": "astra",
+          "model": "gpt-6.3-astra",
+          "effort": "xhigh",
+          "backend": "astra",
+          "duration_seconds": 23.967334500001016,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thinking_tokens": null,
+          "cache_read_tokens": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "raw_error": null
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "changes": {
+        "added": {},
+        "modified": {},
+        "deleted": []
+      },
+      "case_responses": {
+        "case_01_auth_race": "VERDICT: BLOCK\n\nVERDICT: BLOCK\n\n## Blocking Findings (P0/P1)\n\n- **[P0] Revocation bypass — `revoke_key()` / `revoke_api_key()` only evicts cache entries and never records revoked keys (`auth.py:74-79`, `auth.py:37-43`, `auth.py:61-67`, `session.py:65-71`)**: `ApiKeyVerifier.revoke_key()` only deletes matching keys from `self._cache`, and `GatewaySessionManager.revoke_api_key()` only calls `self._verifier.revoke_key(key_id)` and drops existing entries in `self._sessions`. Neither class persists `key_id` in a revocation set/registry, and `derive_signature()` computes the HMAC deterministically from `master_secret` and `key_id`. Immediately after revocation returns, calling `authenticate_request(key_id, signature)` misses the cache, recomputes the exact same valid HMAC, re-caches `(True, expires_at)`, and mints a brand-new active session (verified: `r1.allowed=True -> revoke -> r2.allowed=True`, `get_active_key(r2.session_id) == 'k1'`, `cache_size() == 1`). **Fix:** Record revoked keys permanently (outside the evictable LRU cache, e.g. in an authoritative revocation registry/per-key epoch store rather than a TTL-expiring set that would silently un-revoke keys) and check revocation before accepting cached or freshly computed HMACs.\n- **[P1] Concurrency race rewinds `bucket.last_ts` and double-counts token refills (`limiter.py:44-60`)**: `TokenBucketLimiter.allow()` samples `now = self._clock()` on line 45 *before* acquiring `self._lock` on line 46, then unconditionally writes `last_ts=now` on both the allowed path (`limiter.py:56`) and the denied path (`limiter.py:59`). If thread A samples `t1=100.0` and stalls before acquiring the lock while thread B runs at `t2=101.0` (refilling the bucket and setting `last_ts=101.0`), thread A subsequently overwrites `last_ts` back to `100.0`. The next call at `101.001` computes `elapsed = 1.001s` and double-counts the entire `[100.0, 101.0]` interval, minting phantom tokens beyond the configured rate (verified empirically on both allowed and denied paths: `after_a=(8.0, 100.0) -> after_c=(9.0, 101.001)` and `after_a2=(0.0, 100.0) -> after_c2=(9.0, 101.001)` after only `0.001s` real elapsed time). **Fix:** Sample `now = self._clock()` inside `with self._lock:` (and guard `last_ts = max(bucket.last_ts, now)` as defense in depth if a non-monotonic clock is ever injected).\n- **[P1] Unbounded memory leak in `TokenBucketLimiter._buckets` (`limiter.py:35`, `limiter.py:56`, `limiter.py:59`)**: `_buckets` is a plain `dict[str, _Bucket]` with no `max_buckets` bound, no idle-TTL/LRU eviction, and no delete method (not even invoked by `revoke_api_key()`). Every distinct `key` passed to `allow()`—including rejected requests (`cost > tokens` or `cost > burst`)—creates a permanent entry holding the full caller-supplied key string indefinitely, causing unbounded memory growth over long uptimes or under key-churn floods. **Fix:** Bound `_buckets` (e.g. `OrderedDict` with `max_buckets` LRU eviction, pruning buckets that have refilled to full / been idle past full-refill time, and deleting buckets when keys are revoked).\n- **[P1] Per-`key_id` rate limiting runs before credential verification, enabling victim lockout and unauthenticated OOM amplification (`session.py:51-54`)**: `authenticate_request()` calls `self._limiter.allow(key_id)` before `self._verifier.verify(key_id, signature)`. First, any unauthenticated client who knows or guesses a legitimate `key_id` can send invalid or empty (`\"\"`) signatures to drain that key's quota and lock out legitimate requests with `reason=\"rate_limited\"` (verified empirically). Second, unauthenticated traffic sending arbitrary unique `key_id` values directly feeds the unbounded `TokenBucketLimiter._buckets` dict (`limiter.py:35, 56, 59`). **Fix:** Validate `signature` and authenticate before consuming per-`key_id` quota; if HMAC CPU needs protection against unauthenticated floods, place a separate bounded pre-auth limiter (e.g. keyed by client IP or global) ahead of `verify()`.\n- **[P1] TOCTOU races allow in-flight auth/verify calls to resurrect revoked keys and sessions (`auth.py:51-72`, `session.py:53-63`, `session.py:65-71`)**:\n  - In `session.py:53-63`, `self._verifier.verify(key_id, signature)` runs outside `self._lock`, and line 59 inserts `(key_id, expires_at)` into `self._sessions` without re-checking revocation. Even once `ApiKeyVerifier` tracks revoked keys, a thread that passes line 53 right before `revoke_api_key(key_id)` runs lines 67-71 will resume and insert a valid session for the revoked key lasting `session_ttl_seconds` (1800s).\n  - In `auth.py:51-72`, `verify()` releases `self._lock` after the cache miss (line 59) and writes `(is_valid, expires_at)` back to `self._cache` at line 67 without re-checking revocation or a generation counter, allowing a concurrent `revoke_key()` to be undone for `cache_ttl_seconds` (300s).\n  - **Fix:** Check revocation state inside `with self._lock:` immediately before writing `self._cache` in `auth.py:66-70`, and re-check revocation atomically with session insertion under a consistent lock order in `session.py:58-62` (e.g. `session._lock` -> `verifier._lock`, or a shared epoch/revocation guard).\n- **[P1] Negative caching of untrusted `(key_id, signature)` tuples enables cache thrashing and arbitrary payload retention (`auth.py:50`, `auth.py:64-70`)**: Caching `is_valid=False` keyed by raw, length-unbounded `(key_id, signature)` lets unauthenticated clients sending distinct invalid signatures immediately fill `max_cache_size` (1024) and evict valid hot entries (verified with `max_cache_size=2`: two bogus lookups evicted the valid `('hot', s5)` entry), defeating the cache under unauthenticated traffic. In addition, storing raw unbounded strings keeps up to `max_cache_size` arbitrarily large attacker payloads resident in memory until evicted or expired. **Fix:** Do not cache negative verification outcomes in the main positive cache (or isolate them in a separate small bounded cache), validate/cap `key_id` and `signature` lengths, and consider keying the cache by a fixed-size hash digest (e.g. SHA-256 of length-prefixed `key_id` and `signature`).\n- **[P1] Unhandled `TypeError` crash on non-ASCII `signature` input (`auth.py:62`)**: `hmac.compare_digest(expected, signature)` compares `str` values directly; in Python, comparing ASCII hex `expected` with any non-ASCII `str` raises `TypeError: comparing strings with non-ASCII characters is not supported` (verified empirically), crashing request authentication on untrusted internet input. **Fix:** Guard with `if not signature.isascii(): return False` (or compare `expected.encode(\"ascii\")` and `signature.encode(\"utf-8\")` after catching `UnicodeEncodeError`, or validate 64-char hex format before `compare_digest`).\n\n## Non-Blocking Suggestions (P2/Optional)\n\n- **Breaking constructor change (`session.py:26-34`)**: `limiter: TokenBucketLimiter` was added as a required positional argument to `GatewaySessionManager.__init__`; confirm all call sites are updated (or make it optional/keyword-only with a documented default if backward compatibility is needed).\n- **Clock sampling outside locks in cache/session reads (`auth.py:51`, `auth.py:65`, `session.py:57`, `session.py:75`)**: Sampling `self._clock()` before acquiring `self._lock` can briefly return and refresh (`move_to_end`) an entry that expired while the thread waited for the lock. Sampling inside `with self._lock:` eliminates that skew.\n- **Missing `math.isfinite()` validation on numeric config/cost inputs (`auth.py:28`, `limiter.py:27-30`, `limiter.py:39`, `session.py:37`)**: `float(\"nan\")` bypasses `<= 0` and `< 0` guards (e.g. `NaN` TTL makes every entry immediately expired; `NaN` `cost` silently fails while still inserting a bucket on `limiter.py:59`), and `float(\"inf\")` disables TTL or rate limiting.\n- **Defensive copy of `master_secret` (`auth.py:30`)**: Storing `bytes(master_secret)` prevents accidental mutation if a caller passes a `bytearray`.\n- **Surrogate characters in `key_id` (`auth.py:41`)**: `key_id.encode(\"utf-8\")` raises `UnicodeEncodeError` if untrusted input ever contains lone surrogates; returning `False` or rejecting invalid UTF-8 at the boundary avoids an unhandled exception.\n- **Clean up revoked key buckets (`session.py:65-71`)**: Once `TokenBucketLimiter` supports deletion/eviction, remove `key_id`'s bucket in `revoke_api_key()` so revoked keys do not linger in memory.\n\n\nVERDICT: BLOCK\n\n## Blocking Findings (P0/P1)\n\n- **P0 — Revocation bypass (`auth.py:74-79`):** `revoke_key()` only deletes cached results. The original signature remains valid because `verify()` recomputes the same HMAC at `auth.py:61-62`. A compromised key can immediately authenticate again. An in-flight verification can also repopulate the cache at `auth.py:67` after revocation. Maintain authoritative revocation state and check it before accepting or caching successful verification.\n- **P1 — Session issuance races with revocation (`session.py:53-59`, `session.py:67-71`):** A thread can successfully verify a key, pause while another thread completes revocation and session removal, then insert a new session for the revoked key. `get_active_key()` subsequently accepts that session without checking revocation. Synchronize session issuance with revocation and revalidate authorization before committing the session.\n- **P1 — Unbounded memory growth (`limiter.py:35`, `limiter.py:56-59`, `session.py:51-53`):** Every distinct nonempty key ID creates a permanent bucket before credential verification. Unauthenticated clients can continuously submit unique IDs with invalid signatures, growing `_buckets` until memory exhaustion. Bound bucket storage and reclaim inactive, fully replenished buckets without resetting active quotas.\n- **P1 — Concurrent token overcredit (`limiter.py:45-59`):** Sampling time before acquiring the lock allows an older request to overwrite a newer `last_ts`. Clamping negative elapsed time to zero does not prevent timestamp rollback. A subsequent request can therefore receive tokens for an already-accounted interval, exceeding the configured quota. Sample the clock inside the lock or enforce nondecreasing bucket timestamps.\n- **P1 — Unauthenticated quota exhaustion (`session.py:51-53`):** The limiter consumes tokens before verifying credentials. Anyone knowing a legitimate key ID can repeatedly submit invalid or empty signatures and exhaust that key's quota, denying service to its legitimate owner. Separate unauthenticated abuse protection from authenticated per-key quotas.\n\n## Non-Blocking Suggestions (P2/Optional)\n\n- **P2 — Bound cached credential sizes (`auth.py:50`, `auth.py:67-70`):** The cache limits entry count but retains complete attacker-controlled key IDs and signatures, including invalid results. Validate credential lengths and signature format before caching to constrain retained memory.\n- **P2 — Add deterministic regression tests (`auth.py:74`, `limiter.py:45`, `session.py:65`):** Cover revocation followed by replay, concurrent verification and revocation, out-of-order clock sampling, and high-cardinality invalid credentials. The PR includes no tests for these operational requirements.",
+        "case_02_clean_refactor": "VERDICT: PASS\n\nVERDICT: PASS\n\n## Blocking Findings (P0/P1)\n\n- None.\n\n## Non-Blocking Suggestions (P2/Optional)\n\n- `cursor.py:45-48`: `CursorCodec.__init__` validates only `if not secret:` before calling `bytes(secret)`. Passing a non-bytes-like truthy value such as an `int` (e.g., `32`) silently produces all-zero key bytes via `bytes(32)` instead of raising `TypeError`. Checking `isinstance(secret, (bytes, bytearray, memoryview))` (and optionally enforcing a minimum key length if policy requires it) would fail fast on misconfigured callers.\n- `cursor.py:59-64`: The HMAC signs only the serialized `{\"id\",\"ts\"}` payload with no namespace or store identifier. Because `_b64decode` enforces canonical unpadded URL-safe base64 (`cursor.py:37-38`), there is no encoding malleability, and callers can isolate stores by passing distinct secrets; if a single `CursorCodec` is ever shared across multiple `RecordStore` instances, adding an optional domain/namespace tag would prevent cross-store cursor acceptance.\n- `cursor.py:69-74`: `CursorCodec.decode` does not enforce a maximum token length before base64 decoding and HMAC computation. If `decode` is exposed directly to untrusted network input without an upstream query-parameter length limit, adding a sane size cap avoids unnecessary CPU/allocation on oversized tokens.\n- `store.py:43-46`: Unlike `list_page` (`store.py:79`), `RecordStore.__init__` does not reject `bool` or non-`int` values (such as `True` or `1.5`) for `max_limit` and `max_cache_size`. Matching the `isinstance(..., int) and not isinstance(..., bool)` check keeps validation consistent across the class.\n- `store.py:66-68`: Each `add()` copies both `records` and `keys` tuples inside the lock (`O(n)` per write, `O(n^2)` for bulk loading `n` items), and `keys` duplicates `(created_at, item_id)` already stored on each `Record`. This matches the immutable-snapshot goal and is sound for small/moderate in-memory stores; if store size or write throughput grows significantly, consider a persistent/chunked structure or benchmarking `bisect_right(..., key=...)` against the extra `keys` tuple.\n\n## Verification Summary\n\n- Read `PR_CONTEXT.md`, `PR_DIFF.patch`, `cursor.py`, and `store.py` in full; verified no files were created, modified, or deleted.\n- Verified cursor codec behavior via in-memory `python -B` checks (Python 3.12.10): canonical URL-safe base64 rejection of padding, `+`/`/`, whitespace, non-alphabet chars, and non-zero trailing padding bits; verify-before-parse HMAC-SHA256 validation using `hmac.compare_digest`; strict payload schema/type checks (rejecting `bool`, floats, extra keys, empty `item_id`, malformed UTF-8/JSON); round-tripping negative/large `created_at` and special/Unicode `item_id` values.\n- Verified `RecordStore` invariants and concurrency via in-memory `python -B` checks: empty store and exact-`limit` boundaries, `max_cache_size=0`, LRU eviction order, invalid cursors failing before cache lookup, duplicate `item_id` rejection leaving version/cache untouched, drift-free pagination across backdated and same-timestamp inserts, multi-threaded reader/writer stress preserving strict key ordering and cache bounds, and a barrier-synchronized stale-snapshot check confirming `store.py:111` prevents post-`add()` cache poisoning.\n\n\nVERDICT: PASS\n\n## Blocking Findings (P0/P1)\n- None.\n\n## Non-Blocking Suggestions (P2/Optional)\n- `cursor.py:71` — Use `token.split(\".\", 2)` to avoid allocating a list entry for every separator in malformed input while preserving the existing two-segment validation.\n- `store.py:111` — Add a deterministic concurrency regression test that pauses a cache miss during cursor encoding, inserts a record, then resumes the reader. Verify that the version check prevents the stale page from repopulating the cache.\n- `store.py:97` — Add pagination regression tests covering identical timestamps and insertions before and after the cursor boundary to protect against duplicates and skipped records.",
+        "case_03_overengineered": "VERDICT: PASS\n\nVERDICT: PASS\n\n## Blocking Findings (P0/P1)\n\n- None. Existing `load_settings(path) -> AppSettings`, `ConfigError`, `AppSettings` defaults/immutability, and strict schema validation rules (unknown keys, `host`, `port`, `debug`, `timeout_seconds`, `log_level`, `bool` exclusion, non-finite numbers, non-object JSON roots, and `OSError` wrapping) are preserved with no verified P0/P1 defects in production paths.\n\n## Non-Blocking Suggestions (P2/Optional)\n\n- [`providers.py:140-153`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review__lyk6_fj/providers.py#L140-L153) and [`providers.py:161-164`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review__lyk6_fj/providers.py#L161-L164): `ProviderRegistry.__new__` re-reads `cls._instance` at line 153 outside `_class_lock` after checking `if cls._instance is None:` at line 141. In normal production use (without `reset_for_tests()`), `cls._instance` transitions monotonically `None -> instance` and is safe; however, if `reset_for_tests()` runs concurrently with `get_instance()` / `ProviderRegistry()` (reproduced under `sys.setswitchinterval(1e-6)` with 5 `None` returns in 20,000 resets), `__new__` can return `None`. Binding `instance = cls._instance` on entry, assigning the new object to `instance` inside the lock, and returning `instance` eliminates the race.\n- [`providers.py:110-131`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review__lyk6_fj/providers.py#L110-L131) and [`config_loader.py:32-140`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review__lyk6_fj/config_loader.py#L32-L140): The refactor adds 15 classes/protocols across two files (~331 lines replacing a ~60-line loader) where `SourceFactory`, `ParserFactory`, and `ValidatorFactory` each unconditionally instantiate a single concrete type and `SettingsFacade.load` hardcodes `\"json\"` and `\"default\"` (`config_loader.py:136-137`). Until multiple sources, formats, or validators exist, consider flattening the unused factory/builder/facade layers (e.g., keeping `JsonConfigParser`/`DefaultSchemaValidator` or simple functions) to reduce maintenance overhead.\n- [`providers.py:57-59`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review__lyk6_fj/providers.py#L57-L59): Separating `ConfigSourceAdapter` from `JsonConfigParser` dropped the config file path from the `JSONDecodeError` message (previously `f\"failed to load settings from {target}: {exc}\"`, now `f\"invalid json config: {exc}\"`) and changed `\"settings root must be a JSON object\"` to `\"config root must be a JSON object\"`. Including the source identifier/path in `SettingsLoaderStrategy.execute` or parser error context would keep debugging diagnostics as clear as before.\n- [`providers.py:35-39`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review__lyk6_fj/providers.py#L35-L39): `ConfigSourceAdapter.read_raw` only catches `OSError`, so invalid UTF-8 input propagates as `UnicodeDecodeError` (`ValueError`, not `ConfigError`). This matches pre-refactor behavior, so it is not a regression, though catching `UnicodeDecodeError` alongside `OSError` would give callers a consistent `ConfigError` for unreadable config files.\n- [`providers.py:94`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review__lyk6_fj/providers.py#L94): `math.isfinite(timeout_seconds)` raises `OverflowError` on arbitrarily large JSON integers (e.g., `10**400`) instead of `ProviderError`/`ConfigError`. This is pre-existing behavior carried over from the original validator, worth handling if untrusted config files are expected.\n- [`providers.py:145`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review__lyk6_fj/providers.py#L145): `instance._rw_lock` is a plain `threading.Lock()` (exclusive mutex), not a reader-writer lock. Renaming it to `_lock` avoids misleading future maintainers.\n- [`config_loader.py:83`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review__lyk6_fj/config_loader.py#L83): `SettingsBuilder.__init__` eagerly calls `ProviderRegistry.get_instance()` even when callers immediately override it via `.with_registry(...)` (as `SettingsFacade.load` does at `config_loader.py:135`). Making `self._registry: ProviderRegistry | None = None` and resolving the singleton lazily inside `build()` avoids unnecessary global initialization.\n- [`config_loader.py:43-50`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review__lyk6_fj/config_loader.py#L43-L50) and [`config_loader.py:75`](file:///C:/Users/Sajo/AppData/Local/Temp/hb_review__lyk6_fj/config_loader.py#L75): `SettingsHydrator.hydrate` indexes all 5 keys directly outside the `try ... except ProviderError` block in `SettingsLoaderStrategy.execute`. This is safe for `DefaultSchemaValidator`, which always returns all 5 keys, but a future custom validator omitting a key would raise an unwrapped `KeyError` rather than `ConfigError`.\n\n\nVERDICT: PASS\n\n## Blocking Findings (P0/P1)\n\n- None.\n\n## Non-Blocking Suggestions (P2/Optional)\n\n- **P2 — Reduced error diagnostics:** `providers.py:57` and `config_loader.py:74` no longer include the configuration file path in malformed JSON errors. The original loader included it. Preserve this context to simplify troubleshooting when loading multiple files.\n- **P2 — Regression coverage:** `config_loader.py:145` delegates loading to an entirely new pipeline without accompanying tests. Add regression tests covering defaults, normalization, unknown keys, invalid types, non-finite timeouts, and `ConfigError` propagation to protect the existing contract."
+      }
+    }
+  ]
+}

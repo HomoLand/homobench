@@ -25,8 +25,8 @@ def _table(rows: list[dict]) -> list[str]:
     for row in rows:
         groups[row["workflow"]].append(row)
     lines = [
-        "| Workflow | Pass / accuracy | Wall (s) | Shared Gemini USD-eq | External Astra calls | Cleanliness | Review F1 | False block | Finding recall | Optional hit | Failed calls |",
-        "|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|",
+        "| Workflow | Pass / accuracy | Wall (s) | Shared Gemini USD-eq | External Astra calls | Estimated USD | External calls | Cleanliness | Review F1 | False block | Finding recall | Optional hit | Failed calls |",
+        "|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|",
     ]
     ranking = []
     for workflow, runs in groups.items():
@@ -37,11 +37,14 @@ def _table(rows: list[dict]) -> list[str]:
             values = [score[key] for score in scores if score[key] is not None]
             rates.append(_format(mean(values) if values else None))
         costs = [s["shared_gemini_usd_eq"] for s in scores]
+        estimates = [s.get("estimated_total_usd") for s in scores]
         wall = sum(s["wall_seconds"] for s in scores)
         failed = sum(not c["ok"] for run in runs for c in run["calls"])
         cells = [workflow, _format(accuracy), _format(wall, "s"),
                  _format(sum(costs) if None not in costs else None, "$"),
                  str(sum(s["external_astra_calls"] for s in scores)),
+                 _format(sum(estimates) if None not in estimates else None, "$"),
+                 str(sum(s.get("external_calls", s["external_astra_calls"]) for s in scores)),
                  *rates, str(failed)]
         ranking.append((-accuracy, wall, workflow, "| " + " | ".join(cells) + " |"))
     lines.extend(row[-1] for row in sorted(ranking))
@@ -61,7 +64,16 @@ def render_markdown(data: dict) -> str:
 def write_results(path: Path, reports: list[RunReport], mock: bool) -> None:
     if path.suffix.lower() == ".md":
         raise ValueError("Use a JSON output path for run")
-    data = {"version": __version__, "mock": mock, "runs": [asdict(report) for report in reports]}
+    rows = []
+    recipes = {}
+    for report in reports:
+        row = asdict(report)
+        row.pop("recipe")
+        if report.recipe:
+            recipes[report.recipe.id] = report.recipe.to_dict()
+        rows.append(row)
+        mock |= any(c.harness == "mock" or c.backend == "mock" for c in report.calls)
+    data = {"version": __version__, "mock": mock, "recipes": recipes, "runs": rows}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     path.with_suffix(".md").write_text(render_markdown(data), encoding="utf-8")

@@ -1,50 +1,63 @@
-# HomoBench v0.1
+# HomoBench Arena v0.2
 
-Practical, Docker-free, Python stdlib-only benchmark for evaluating **multi-model coding workflows and Swarm orchestration strategies** (Solo vs. Planner+Parallel Helium Zerg vs. Cross-Vendor Review).
+Open, Docker-free, multi-harness x multi-model workflow benchmark and arena.
 
-## Tracks
+Instead of comparing only single models, HomoBench Arena lets you benchmark and share **declarative Workflow Recipes** (`recipes/*.json`) where every node (`scout`, `plan`, `code`, `review`, `rework`, `reviewers[]`) can mix any `(harness, model, effort)` across `agy`, `pi`, `codex`, `claude-code`, `opencode`, `astra`, or a custom `shell` CLI.
 
-| Track ID | Kind | What It Tests | Hidden Verification |
-|---|---|---|---|
-| `t1_state_machine` | Coding | Tightly-coupled 5-file double-entry ledger & hold settlement engine (tests anti-over-parallelism) | 5 smoke + 18 hidden concurrency/invariant tests |
-| `t2_parallel_hub` | Coding | 4-slice zero-overlap telemetry & report plugin hub (tests Swarm parallel speedup & clean merge) | 3 smoke + 20 hidden slice & integration tests |
-| `t3_repo_debug` | Coding | 35-module multi-subsystem service with 2 cross-layer bugs + 2 intentional quirks (tests parallel scout + surgical minimal fix) | 3 smoke + 17 hidden bug & regression tests (22-line golden diff) |
-| `t4_review_audit` | Review | 3 anonymized multi-file PRs: positive security/race `BLOCK`, clean `PASS` trap, and working over-engineered `PASS` | Deterministic verdict F1, false-block rate, co-occurrence finding recall |
+## Repository Overview
 
-## Built-in Workflows
-
-- `solo-neon-xhigh` — Single `gemini-4-neon-xhigh`
-- `solo-helium-high` — Single `gemini-helium-high`
-- `solo-helium-medium` — Single `gemini-helium-medium`
-- `solo-helium-xhigh` — Single `gemini-helium-xhigh` (T4 review baseline)
-- `solo-astra-high` — Local Astra 6.3 (`astra.py run --effort high` / `review --effort xhigh`)
-- `opus-review` — Single `claude-opus-5-5-high`
-- `neon-plan-helium-zerg` — Neon High planning (+ Helium Medium parallel scouts on T3) → Helium High execution (4-way parallel on T2, 3-way parallel on T4)
-- `neon-helium-astra-review` — `neon-plan-helium-zerg` + cross-vendor Astra XHigh diff review (+ bounded 1-turn rework on `BLOCK`; deterministic dual-review merge on T4)
+- `homobench/` - Python 3.11+ stdlib-only core harness (recipe runner, multi-harness adapters, snapshot diffing, tamper-evident bundle packer, zero-LLM deterministic `regrade`, leaderboard builder, HTTP submitter).
+- `recipes/` - 10 built-in declarative JSON recipes (all 8 v0.1 workflows + cross-harness showcase recipes).
+- `tracks/` - 4 deterministic Docker-free tracks:
+  - `t1_state_machine`: tightly-coupled 5-file double-entry ledger & hold settlement engine (18 hidden tests).
+  - `t2_parallel_hub`: 4-slice zero-overlap telemetry plugin hub (20 hidden tests).
+  - `t3_repo_debug`: 35-module multi-subsystem service with 2 cross-layer bugs + 2 intentional quirks (17 hidden tests).
+  - `t4_review_audit`: 3 anonymized multi-file PRs (positive P0/P1 security/race, clean negative trap, working over-engineered PR).
+- `submissions/` - Verified community submission bundles (starts with `seed_v01_live_20261219.bundle.json` containing our first live T2 + T4 runs).
+- `worker/` - Cloudflare Worker (TypeScript) + D1 + R2 + Static Assets API (`POST /api/submissions`, `GET /api/leaderboard` hybrid merge, `POST /api/admin/verify` constant-time CAS callback).
+- `arena/` - Interactive Web UI (Vite + TypeScript) with SVG Pareto frontier scatter plot, SVG Workflow DAG node inspector, Diff/Review viewer, and dual-path submission drawer.
+- `.github/workflows/` - Secret-isolated two-job CI pipelines (`verify-submission.yml`, `verify-api-submission.yml`, `publish-arena.yml`).
 
 ## Quick Start
 
 ```powershell
-# 1. List tracks and workflows
+# 1. Inspect tracks and declarative recipes
 python -m homobench list
+python -m homobench recipes
 
-# 2. Verify all tracks (template must fail, reference must pass 100%, golden reviews 100%)
+# 2. Verify all tracks (template fails, reference passes 100%, golden reviews 100%)
 python -m homobench verify-tracks
 
-# 3. Offline zero-cost pipeline smoke test
-python -m homobench run --tracks t1_state_machine,t2_parallel_hub,t3_repo_debug,t4_review_audit --workflows solo-helium-high,neon-plan-helium-zerg --mock --out results/mock.json
+# 3. Run a declarative multi-harness recipe (or --workflows for v0.1 IDs)
+python -m homobench run --tracks t2_parallel_hub --recipes recipes/neon-plan-helium-zerg.json --timeout 300 --out results/run.json
 
-# 4. Live A/B comparison (example: T2 parallel speedup + T4 cross-vendor review)
-python -m homobench run --tracks t2_parallel_hub,t4_review_audit --workflows solo-neon-xhigh,solo-helium-high,solo-astra-high,neon-plan-helium-zerg --timeout 300 --out results/live_run.json
+# 4. Pack a tamper-evident submission bundle and independently re-grade (zero LLM calls)
+python -m homobench pack results/run.json --author YourHandle --out submissions/yourhandle_run.bundle.json
+python -m homobench regrade submissions/yourhandle_run.bundle.json
 
-# 5. Re-render leaderboard from JSON
-python -m homobench report results/live_run.json
+# 5a. Path A (GitHub PR): commit bundle under submissions/ and open a PR
+# 5b. Path B (Cloudflare Worker API): upload directly
+python -m homobench submit submissions/yourhandle_run.bundle.json --endpoint https://your-arena.workers.dev
+
+# 6. Rebuild unified static leaderboard & preview the Arena Web UI locally
+python -m homobench build-leaderboard --submissions submissions --out arena/public/data/leaderboard.json
+cd arena; npm install; npm run build; npx vite preview
 ```
 
-## Five-Dimensional Objective Metrics
+## Testing Everything Locally
 
-1. **Pass / Accuracy**: Structured `unittest.TestResult` hidden pass rate (coding) or line-1 verdict accuracy (review).
-2. **Wall (s)**: End-to-end human wait seconds (directly measures parallel speedup vs. coordination overhead).
-3. **Quota Cost**: `Shared Gemini USD-eq` (relative API pricing on Antigravity Gemini pool) + `External Astra calls` (separate Codex/Pi pool).
-4. **Cleanliness**: Penalties for modifying forbidden paths (`-0.5`), out-of-bounds files (`-0.3`), merge conflicts (`-0.2`), and diff bloat (`> 1.8x` reference lines).
-5. **Review F1 / False Block / Finding Recall / Optional Hit** (T4): Binary F1 with `BLOCK` as positive class + single-finding keyword & filename co-occurrence recall.
+```powershell
+# Core Python engine & Arena suite (41 tests)
+$env:PYTHONIOENCODING = "utf-8"; python -m unittest discover -s tests -v
+
+# Cloudflare Worker API suite (7 tests on real node:sqlite + migrations/0001_init.sql)
+cd worker; node --test test/worker.test.mjs
+
+# Arena Web UI typecheck & production bundle
+cd arena; npm run build
+```
+
+## Security & Trust Semantics
+
+- **Untrusted code isolation**: Coding `regrade` executes submitted Python code inside a fresh temporary sandbox with a minimal sanitized env allowlist. In CI, `regrade` runs in a dedicated secret-free job (`permissions: { contents: read }`); secrets exist only in a downstream job reading sanitized JSON output.
+- **Honest trust tiers**: `diff-verified` proves the final artifact passed official deterministic tests/scoring; execution traces (wall clock, tokens, harness/model claims) are self-declared unless `trust_tier` is `official`. Mock runs are unconditionally rejected from public leaderboards.

@@ -1,6 +1,7 @@
 """Deterministic grading; no calls to a judge model."""
 
 import re
+from dataclasses import replace
 
 from .models import AgentCallResult, CaseResult, Changeset, Finding, ReviewCase, Score, TrackSpec
 from .snapshot import matches
@@ -27,6 +28,18 @@ def quota(calls: list[AgentCallResult]) -> tuple[float | None, int]:
         total += (prices[0] * call.input_tokens + prices[1] * call.output_tokens
                   + prices[2] * (call.cache_read_tokens or 0))
     return total / 1_000_000, external
+
+
+def arena_cost(calls: list[AgentCallResult]) -> tuple[float | None, int]:
+    # Apply the same price table to external models too, without changing legacy quota().
+    total, _ = quota([replace(c, external_quota=False) if c.external_quota else c for c in calls])
+    return total, sum(c.external_quota for c in calls)
+
+
+def price_calls(score: Score, calls: list[AgentCallResult]) -> None:
+    score.shared_gemini_usd_eq, _ = quota(calls)
+    score.external_astra_calls = sum(c.external_quota and (c.harness or c.backend) == "astra" for c in calls)
+    score.estimated_total_usd, score.external_calls = arena_cost(calls)
 
 
 def cleanliness(track: TrackSpec, changes: Changeset, ref_lines: int,

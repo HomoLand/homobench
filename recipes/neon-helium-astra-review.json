@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "id": "neon-helium-astra-review",
+  "name": "Neon Plan + Helium Zerg + Astra Review",
+  "author": "HomoBench Official",
+  "description": "Neon High plans, Helium High builds slices in parallel, Astra XHigh audits the diff.",
+  "topology": "pipeline_review",
+  "nodes": {
+    "scout": { "harness": "agy", "model": "gemini-helium-medium" },
+    "plan": { "harness": "agy", "model": "gemini-4-neon-high" },
+    "code": { "harness": "agy", "model": "gemini-helium-high" },
+    "review": { "harness": "astra", "model": "gpt-6.3-astra", "effort": "xhigh" },
+    "rework": { "harness": "agy", "model": "gemini-helium-high" }
+  },
+  "reviewers": [
+    { "harness": "agy", "model": "gemini-helium-xhigh" },
+    { "harness": "astra", "model": "gpt-6.3-astra", "effort": "xhigh" }
+  ]
+}

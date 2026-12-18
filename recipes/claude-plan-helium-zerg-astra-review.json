@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "id": "claude-plan-helium-zerg-astra-review",
+  "name": "Claude Plan + Helium Zerg + Astra Review",
+  "author": "HomoBench Official",
+  "description": "Claude Code coordinates agy workers. Astra reviews the result before one optional rework turn.",
+  "topology": "pipeline_review",
+  "nodes": {
+    "scout": { "harness": "agy", "model": "gemini-helium-medium" },
+    "plan": { "harness": "claude-code", "model": "opus" },
+    "code": { "harness": "agy", "model": "gemini-helium-high" },
+    "review": { "harness": "astra", "model": "gpt-6.3-astra", "effort": "xhigh" }
+  },
+  "reviewers": [
+    { "harness": "claude-code", "model": "opus" },
+    { "harness": "astra", "model": "gpt-6.3-astra", "effort": "xhigh" }
+  ]
+}

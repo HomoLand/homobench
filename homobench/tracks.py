@@ -169,7 +169,13 @@ from pathlib import Path
 sys.path.insert(0, os.getcwd())
 
 class Result(unittest.TestResult):
-    passed = 0
+    def __init__(self):
+        super().__init__()
+        self.passed = 0
+        self.test_ids = []
+    def startTest(self, test):
+        super().startTest(test)
+        self.test_ids.append(test.id())
     def addSuccess(self, test):
         super().addSuccess(test)
         self.passed += 1
@@ -181,18 +187,45 @@ suite.run(result)
 data = dict(tests_run=result.testsRun, passed=result.passed,
             failures=len(result.failures), errors=len(result.errors), skipped=len(result.skipped),
             discovery_errors=len(loader.errors),
+            test_ids=result.test_ids,
             details="\n".join(str(t) + "\n" + msg for t, msg in result.failures + result.errors)[:12000])
 Path(sys.argv[2]).write_text(json.dumps(data), encoding="utf-8")
 '''
 
+_DISCOVER_IDS = r'''
+import json, os, sys, unittest
+from pathlib import Path
+sys.path.insert(0, os.getcwd())
+
+def collect(suite, out):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            collect(item, out)
+        else:
+            out.append(item.id())
+
+loader = unittest.TestLoader()
+suite = loader.discover(sys.argv[1])
+ids = []
+collect(suite, ids)
+Path(sys.argv[2]).write_text(json.dumps({"ids": ids, "errors": len(loader.errors)}), encoding="utf-8")
+'''
+
+
+def _sanitized_env(cwd: Path) -> dict[str, str]:
+    allowed = ("PATH", "SYSTEMROOT", "PATHEXT", "COMSPEC", "TEMP", "TMP", "HOME", "USERPROFILE")
+    env = {key: os.environ[key] for key in allowed if key in os.environ}
+    env.update(PYTHONPATH=str(cwd), PYTHONIOENCODING="utf-8")
+    return env
+
 
 def run_tests(cwd: Path, directory: str, timeout: float = 60) -> TestResult:
     cwd = cwd.resolve()
-    env = dict(os.environ, PYTHONPATH=str(cwd), PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
+    env = _sanitized_env(cwd)
     with temporary_dir("hb_test_") as temp:
         output = temp / "result.json"
         try:
-            proc = run_process([sys.executable, "-B", "-c", _RUNNER, directory, str(output)],
+            proc = run_process([sys.executable, "-I", "-B", "-c", _RUNNER, directory, str(output)],
                                cwd, timeout, env=env)
             if proc.returncode:
                 return TestResult(runner_error=proc.stderr[-4000:] or f"exit {proc.returncode}")
@@ -201,6 +234,24 @@ def run_tests(cwd: Path, directory: str, timeout: float = 60) -> TestResult:
             return TestResult(timed_out=True, runner_error=f"Timeout after {timeout}s")
         except (OSError, ValueError, TypeError) as exc:
             return TestResult(runner_error=str(exc))
+
+
+def expected_hidden_test_ids(track: TrackSpec, timeout: float = 60) -> frozenset[str]:
+    """Discover the authoritative hidden test ID set against the clean official template."""
+    with sandbox(track.root / "template", review=True) as cwd:
+        target = cwd / "__hidden_tests__"
+        shutil.copytree(track.root / track.hidden_test_dir, target, ignore=IGNORE)
+        env = _sanitized_env(cwd.resolve())
+        with temporary_dir("hb_disc_") as temp:
+            output = temp / "ids.json"
+            proc = run_process([sys.executable, "-I", "-B", "-c", _DISCOVER_IDS, target.name, str(output)],
+                               cwd.resolve(), timeout, env=env)
+            if proc.returncode:
+                raise RuntimeError(f"Failed to discover hidden test IDs for {track.id}: {proc.stderr[-1000:]}")
+            data = json.loads(output.read_text(encoding="utf-8"))
+            if data.get("errors") or not data.get("ids"):
+                raise RuntimeError(f"Invalid hidden test discovery for {track.id}: {data}")
+            return frozenset(data["ids"])
 
 
 def hidden_tests(track: TrackSpec, cwd: Path) -> TestResult:

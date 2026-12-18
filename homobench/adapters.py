@@ -10,26 +10,28 @@ import sys
 from pathlib import Path
 from time import perf_counter
 
-from .models import AgentCallResult, Changeset
+from .models import AgentCallResult, Changeset, NodeSpec
 from .snapshot import apply_changes, matches, temporary_dir
 
 ASTRA_SCRIPT = r"C:\Users\Sajo\.gemini\config\skills\tech-lead-orchestration\scripts\astra.py"
 ASTRA_MODEL = "gpt-6.3-astra"
 
 
-def run_process(cmd: list[str], cwd: Path, timeout: float, *, env=None) -> subprocess.CompletedProcess:
+def run_process(cmd: list[str], cwd: Path, timeout: float, *, env=None,
+                stdin_text: str | None = None) -> subprocess.CompletedProcess:
     group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
              else {"start_new_session": True})
     # Never let a calling git hook redirect sandbox operations into the source index.
-    child_env = dict(os.environ if env is None else env, PWD=str(cwd.resolve()))
+    child_env = dict(os.environ, PWD=str(cwd.resolve())) if env is None else dict(env)
     for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"):
         child_env.pop(key, None)
     with subprocess.Popen(
-        cmd, cwd=cwd, env=child_env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        cmd, cwd=cwd, env=child_env, stdin=subprocess.DEVNULL if stdin_text is None else subprocess.PIPE,
+        stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **group,
     ) as proc:
         try:
-            out, err = proc.communicate(timeout=timeout)
+            out, err = proc.communicate(input=stdin_text, timeout=timeout)
         except BaseException:
             # Also reap children if the caller interrupts a run with Ctrl+C.
             try:
@@ -83,24 +85,49 @@ def _tokens(data: dict) -> dict[str, int | None]:
     }
 
 
-def _invoke(cmd, cwd, timeout, model, backend, output_file=None) -> AgentCallResult:
+def _opencode_output(output: str) -> dict:
+    # opencode run --format json emits a stream of events, not a single JSON object.
+    chunks = []
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        event = json.loads(line)
+        if not isinstance(event, dict):
+            raise ValueError("Invalid opencode event")
+        if event.get("type") == "error":
+            raise ValueError(str(event.get("error")))
+        if event.get("type") == "text":
+            chunks.append(event["part"]["text"])
+        elif "result" in event or "response" in event:
+            return event
+    return {"response": "".join(chunks)}
+
+
+def _invoke(cmd, cwd, timeout, model, backend, output_file=None, *, effort=None, stdin_text=None) -> AgentCallResult:
     start = perf_counter()
-    call = AgentCallResult(False, model=model, backend=backend, external_quota=output_file is not None)
+    call = AgentCallResult(False, model=model, backend=backend, harness=backend, effort=effort,
+                           external_quota=ADAPTERS[backend].external_quota)
     try:
-        proc = run_process(cmd, cwd, timeout, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
-        try:
-            data = _json_output(proc.stdout)
-        except ValueError as error:
-            if output_file is None or proc.returncode:
-                raise ValueError(f"{error}: {(proc.stderr or proc.stdout)[-2000:]}") from error
-            data = {}  # only the Astra response file is authoritative
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PWD=str(cwd.resolve()))
+        proc = run_process(cmd, cwd, timeout, env=env, stdin_text=stdin_text)
+        if backend == "opencode":
+            data = _opencode_output(proc.stdout)
+        elif backend in ("pi", "shell", "codex"):
+            data = {"response": proc.stdout}
+        else:
+            try:
+                data = _json_output(proc.stdout)
+            except ValueError as error:
+                if output_file is None or proc.returncode:
+                    raise ValueError(f"{error}: {(proc.stderr or proc.stdout)[-2000:]}") from error
+                data = {}  # only the Astra response file is authoritative
         for key, value in _tokens(data).items():
             setattr(call, key, value)
         if proc.returncode or data.get("is_error") or data.get("error") or data.get("ok") is False:
             reason = data.get("error") or data.get("stderr_tail") or proc.stderr or proc.stdout
             call.raw_error = f"{backend} exit {proc.returncode}: {str(reason)[-2000:]}"
         else:
-            if output_file is not None:
+            if output_file is not None and (backend != "shell" or output_file.exists()):
                 response = output_file.read_text(encoding="utf-8", errors="replace")
             else:
                 response = data.get("response") or data.get("result") or data.get("text")
@@ -111,17 +138,43 @@ def _invoke(cmd, cwd, timeout, model, backend, output_file=None) -> AgentCallRes
     except subprocess.TimeoutExpired:
         call.timed_out = True
         call.raw_error = f"Timeout after {timeout}s"
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, KeyError, TypeError) as error:
         call.raw_error = str(error)
     call.duration_seconds = perf_counter() - start
     return call
 
 
+MANAGED_FLAGS = ("--model", "-m", "--cwd", "-C", "--output", "-o", "--prompt", "-p", "--sandbox", "-s",
+                 "--dangerously-skip-permissions", "--permission-mode", "--ephemeral", "--add-dir", "--tools",
+                 "--no-guard", "--skip-git-repo-check", "--thinking", "--effort", "--format", "--full-auto",
+                 "--no-session", "--print-timeout", "--disable-slash-commands", "--config", "-c")
+
+
+def _guard_args(args):
+    if not isinstance(args, (list, tuple)):
+        raise ValueError("extra_args must be an argv list")
+    for arg in args:
+        if not isinstance(arg, str) or "\0" in arg or arg == "--" or arg.startswith(MANAGED_FLAGS):
+            raise ValueError(f"Invalid or managed extra_args override: {arg!r}")
+
+
 class AgyAdapter:
     MAX_INLINE_PROMPT = 20000
+    effort_mode = "slug"
+    external_quota = False
 
-    def __init__(self, model: str):
+    @staticmethod
+    def model_effort(model, effort):
+        if effort and not model.endswith("-" + effort):
+            raise ValueError("agy effort must match model suffix")
+        suffix = model.rsplit("-", 1)[-1]
+        return effort or (suffix if suffix in {"low", "medium", "high", "xhigh"} else None)
+
+    def __init__(self, model: str, *, effort=None, extra_args=()):
+        _guard_args(extra_args)
         self.model = model
+        self.effort = self.model_effort(model, effort)
+        self.extra_args = extra_args
 
     def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
         exe = shutil.which("agy") or "agy"
@@ -129,7 +182,7 @@ class AgyAdapter:
             cmd = [exe, "-p", prompt, "--model", self.model,
                    "--dangerously-skip-permissions", "--disable-slash-commands",
                    "--output-format", "json", "--print-timeout", f"{timeout:g}s"]
-            return _invoke(cmd, cwd, timeout, self.model, "agy")
+            return _invoke([*cmd, *self.extra_args], cwd, timeout, self.model, "agy", effort=self.effort)
         # Windows CreateProcess caps command lines around 32 KB; offload huge prompts outside sandbox.
         with temporary_dir("hb_agy_") as artifacts:
             prompt_file = artifacts / "prompt.md"
@@ -138,13 +191,19 @@ class AgyAdapter:
             cmd = [exe, "-p", short, "--add-dir", str(artifacts), "--model", self.model,
                    "--dangerously-skip-permissions", "--disable-slash-commands",
                    "--output-format", "json", "--print-timeout", f"{timeout:g}s"]
-            return _invoke(cmd, cwd, timeout, self.model, "agy")
+            return _invoke([*cmd, *self.extra_args], cwd, timeout, self.model, "agy", effort=self.effort)
 
 
 class AstraAdapter:
-    def __init__(self, mode: str = "run", effort: str = "high"):
+    effort_mode = "flag"
+    external_quota = True
+
+    def __init__(self, mode: str = "run", effort: str = "high", model: str = ASTRA_MODEL, *, extra_args=()):
+        _guard_args(extra_args)
         self.mode = mode
-        self.effort = effort
+        self.effort = effort or "high"
+        self.model = model
+        self.extra_args = extra_args
 
     def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
         with temporary_dir("hb_astra_") as artifacts:
@@ -153,15 +212,111 @@ class AstraAdapter:
             source.write_text(prompt, encoding="utf-8", newline="")
             script = Path(os.environ.get("ASTRA_SCRIPT") or ASTRA_SCRIPT).resolve()
             cmd = [sys.executable, str(script), self.mode, "--effort", self.effort,
-                   "--cwd", str(cwd.resolve()), "--prompt-file", str(source),
+                   "--model", self.model, "--cwd", str(cwd.resolve()), "--prompt-file", str(source),
                    "--output", str(target), "--ephemeral"]
             if self.mode == "review":
                 cmd.append("--no-guard")
-            return _invoke(cmd, cwd, timeout, ASTRA_MODEL, "astra", target)
+            return _invoke([*cmd, *self.extra_args], cwd, timeout, self.model, "astra", target, effort=self.effort)
+
+
+class _StdinAdapter:
+    effort_mode = None
+    external_quota = True
+    harness: str
+
+    def __init__(self, model: str, effort=None, *, read_only=False, extra_args=()):
+        _guard_args(extra_args)
+        if effort and not self.effort_mode:
+            raise ValueError(f"{self.harness} does not support effort")
+        self.model, self.effort = model, effort
+        self.read_only, self.extra_args = read_only, extra_args
+
+    def _run(self, cmd, cwd, prompt, timeout, output_file=None):
+        cmd[0] = shutil.which(cmd[0]) or cmd[0]
+        return _invoke([*cmd, *self.extra_args], cwd, timeout, self.model, self.harness,
+                       output_file, effort=self.effort, stdin_text=prompt)
+
+
+class PiAdapter(_StdinAdapter):
+    harness = "pi"
+    effort_mode = "flag"
+
+    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
+        cmd = ["pi", "-p", "--no-session", "--model", self.model]
+        if self.effort:
+            cmd.extend(["--thinking", self.effort])
+        if self.read_only:
+            cmd.extend(["--tools", "read,grep,find,ls"])
+        return self._run(cmd, cwd, prompt, timeout)
+
+
+class CodexAdapter(_StdinAdapter):
+    harness = "codex"
+
+    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
+        with temporary_dir("hb_codex_") as artifacts:
+            target = artifacts / "response.txt"
+            cmd = ["codex", "exec", "-C", str(cwd.resolve()), "--model", self.model,
+                   "--ephemeral", "--output-last-message", str(target)]
+            if self.read_only or not (cwd / ".git").exists():
+                cmd.extend(["-s", "read-only", "--skip-git-repo-check"])
+            else:
+                cmd.append("--full-auto")
+            return self._run(cmd, cwd, prompt, timeout, target)
+
+
+class ClaudeCodeAdapter(_StdinAdapter):
+    harness = "claude-code"
+
+    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
+        cmd = ["claude", "-p", "--model", self.model, "--output-format", "json"]
+        cmd.extend(["--permission-mode", "plan"] if self.read_only else ["--dangerously-skip-permissions"])
+        return self._run(cmd, cwd, prompt, timeout)
+
+
+class OpenCodeAdapter(_StdinAdapter):
+    harness = "opencode"
+
+    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
+        return self._run(["opencode", "run", "--model", self.model, "--format", "json"], cwd, prompt, timeout)
+
+
+class ShellAdapter:
+    effort_mode = "template"
+    external_quota = True
+    placeholders = {"cwd", "model", "effort", "prompt_file", "output_file"}
+
+    @classmethod
+    def validate_template(cls, command_template, effort):
+        if (not isinstance(command_template, (list, tuple)) or not command_template
+                or not all(isinstance(s, str) and "\0" not in s for s in command_template)
+                or not command_template[0].strip()):
+            raise ValueError("shell requires a command_template argv list")
+        fields = set(re.findall(r"\{(\w+)\}", " ".join(command_template)))
+        if fields - cls.placeholders or (effort and "effort" not in fields):
+            raise ValueError("Unsupported shell placeholder or missing {effort}")
+
+    def __init__(self, model: str, command_template, *, effort=None, extra_args=()):
+        _guard_args(extra_args)
+        self.validate_template(command_template, effort)
+        self.command_template, self.extra_args = command_template, extra_args
+        self.model, self.effort = model, effort
+
+    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
+        with temporary_dir("hb_shell_") as artifacts:
+            source, target = artifacts / "prompt.txt", artifacts / "response.txt"
+            source.write_text(prompt, encoding="utf-8", newline="")
+            values = dict(cwd=str(cwd.resolve()), model=self.model, effort=self.effort or "",
+                          prompt_file=str(source), output_file=str(target))
+            cmd = [re.sub(r"\{(\w+)\}", lambda m: values[m[1]], s) for s in self.command_template]
+            return _invoke([*cmd, *self.extra_args], cwd, timeout, self.model, "shell", target, effort=self.effort)
 
 
 class MockAdapter:
     """Apply only the assigned reference edits; optional partial writes exercise failed merges."""
+
+    effort_mode = "simulated"
+    external_quota = False
 
     def __init__(self, model: str, *, edits: Changeset | None = None, allowed_paths=(),
                  response: str = "VERDICT: PASS", fail: bool = False, violation: str | None = None):
@@ -180,6 +335,49 @@ class MockAdapter:
         if self.violation:
             apply_changes(cwd, Changeset(added={self.violation: b"mock violation\n"}))
         return AgentCallResult(not self.fail, response=self.response if not self.fail else "",
-                               model=self.model, backend="mock", input_tokens=0, output_tokens=0,
+                               model=self.model, backend="mock", harness="mock", input_tokens=0, output_tokens=0,
                                cache_read_tokens=0, thinking_tokens=0, external_quota=self.model == ASTRA_MODEL,
                                raw_error="mock failure" if self.fail else None)
+
+
+ADAPTERS = {
+    "agy": AgyAdapter, "astra": AstraAdapter, "pi": PiAdapter, "codex": CodexAdapter,
+    "claude-code": ClaudeCodeAdapter, "opencode": OpenCodeAdapter, "shell": ShellAdapter, "mock": MockAdapter,
+}
+
+
+def validate_node(node: NodeSpec) -> None:
+    """Check capabilities without constructing an adapter, including during public regrade."""
+    if not isinstance(node.harness, str) or node.harness not in ADAPTERS:
+        raise ValueError(f"Unknown harness: {node.harness!r}")
+    if not isinstance(node.model, str) or not node.model.strip() or node.model.startswith("-") or "\0" in node.model:
+        raise ValueError("Invalid model")
+    if node.effort is not None and (not isinstance(node.effort, str) or "\0" in node.effort or node.effort.startswith("-")):
+        raise ValueError("Invalid effort")
+    adapter = ADAPTERS[node.harness]
+    _guard_args(node.extra_args)
+    if node.command_template and adapter.effort_mode != "template":
+        raise ValueError("command_template is only supported by shell")
+    if adapter.effort_mode == "template":
+        adapter.validate_template(node.command_template, node.effort)
+    elif adapter.effort_mode == "slug":
+        adapter.model_effort(node.model, node.effort)
+    elif adapter.effort_mode == "simulated" and node.extra_args:
+        raise ValueError("mock does not support extra_args")
+    elif node.effort and not adapter.effort_mode:
+        raise ValueError(f"{node.harness} does not support effort")
+
+
+def make_adapter(node: NodeSpec, *, read_only=False, **mock_options):
+    validate_node(node)
+    adapter = ADAPTERS[node.harness]
+    if adapter is MockAdapter:
+        return adapter(node.model, **mock_options)
+    options = dict(model=node.model, effort=node.effort, extra_args=node.extra_args)
+    if adapter is ShellAdapter:
+        return adapter(command_template=node.command_template, **options)
+    if adapter is AgyAdapter:
+        return adapter(**options)
+    if adapter is AstraAdapter:
+        return adapter(mode="review" if read_only else "run", **options)
+    return adapter(read_only=read_only, **options)

@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "codex-astra-solo",
+  "name": "Solo Astra via Codex",
+  "author": "HomoBench Official",
+  "description": "Run the Astra model through Codex CLI instead of the Astra wrapper.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "codex", "model": "gpt-6.3-astra" }
+  },
+  "reviewers": []
+}

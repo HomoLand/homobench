@@ -1,0 +1,439 @@
+name: Verify PR Submission
+
+on:
+  pull_request:
+    paths:
+      - "submissions/**"
+
+permissions: {}
+
+concurrency:
+  group: verify-submission-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  regrade-untrusted:
+    name: Regrade submission bundles (secret-free)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out trusted base commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch changed submission bundles from PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "Invalid PR number: $PR_NUMBER" >&2
+            exit 1
+          fi
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            fetch --no-tags --depth=1 origin "refs/pull/${PR_NUMBER}/head"
+          unset AUTH_HEADER
+
+          mkdir -p untrusted-bundles regraded
+          python3 - <<'PY'
+          import json
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          MAX_BYTES = 2 * 1024 * 1024  # 2,097,152 bytes
+          SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.bundle\.json$")
+
+          raw = subprocess.check_output(
+              ["git", "diff", "--raw", "--no-renames", "HEAD", "FETCH_HEAD", "--", "submissions"],
+              text=True,
+          )
+          manifest = {
+              "changed_bundles": [],
+              "skipped_files": [],
+              "pre_rejected": [],
+          }
+          dest_dir = Path("untrusted-bundles")
+
+          for line in raw.splitlines():
+              if not line.startswith(":"):
+                  continue
+              meta, rel_path = line.split("\t", 1)
+              parts = meta[1:].split()
+              if len(parts) != 5:
+                  continue
+              _old_mode, new_mode, _old_sha, new_sha, status = parts
+              if status not in ("A", "M"):
+                  manifest["skipped_files"].append({"path": rel_path, "reason": f"status:{status}"})
+                  continue
+
+              if not rel_path.startswith("submissions/") or rel_path.count("/") != 1:
+                  if rel_path.endswith(".bundle.json"):
+                      manifest["pre_rejected"].append({
+                          "path": rel_path,
+                          "filename": Path(rel_path).name,
+                          "error": "Bundle files must live directly under submissions/<name>.bundle.json.",
+                      })
+                  else:
+                      manifest["skipped_files"].append({"path": rel_path, "reason": "non-bundle"})
+                  continue
+
+              filename = rel_path.split("/", 1)[1]
+              if not filename.endswith(".bundle.json"):
+                  manifest["skipped_files"].append({"path": rel_path, "reason": "non-bundle"})
+                  continue
+
+              if not SAFE_NAME_RE.fullmatch(filename) or ".." in filename:
+                  manifest["pre_rejected"].append({
+                      "path": rel_path,
+                      "filename": filename,
+                      "error": "Unsafe bundle filename (allowed: [A-Za-z0-9._-].bundle.json).",
+                  })
+                  continue
+
+              if new_mode not in ("100644", "100755"):
+                  manifest["pre_rejected"].append({
+                      "path": rel_path,
+                      "filename": filename,
+                      "error": f"Disallowed git file mode {new_mode} (symlinks and special files are rejected).",
+                  })
+                  continue
+
+              size = int(
+                  subprocess.check_output(["git", "cat-file", "-s", new_sha], text=True).strip()
+              )
+              if size > MAX_BYTES:
+                  manifest["pre_rejected"].append({
+                      "path": rel_path,
+                      "filename": filename,
+                      "error": f"Bundle exceeds 2 MB limit ({size} > {MAX_BYTES} bytes).",
+                  })
+                  continue
+
+              blob = subprocess.check_output(["git", "cat-file", "-p", new_sha])
+              out_path = dest_dir / filename
+              out_path.write_bytes(blob)
+              manifest["changed_bundles"].append({
+                  "path": rel_path,
+                  "filename": filename,
+                  "local_path": str(out_path),
+                  "size_bytes": size,
+              })
+
+          Path("regraded/manifest.json").write_text(
+              json.dumps(manifest, indent=2), encoding="utf-8"
+          )
+          print(
+              f"Fetched {len(manifest['changed_bundles'])} bundle(s), "
+              f"{len(manifest['pre_rejected'])} pre-rejected, "
+              f"{len(manifest['skipped_files'])} skipped."
+          )
+          PY
+
+      - name: Verify trusted tracks and regrade bundles
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import subprocess
+          from pathlib import Path
+
+          regraded_dir = Path("regraded")
+          regraded_dir.mkdir(parents=True, exist_ok=True)
+          manifest = json.loads((regraded_dir / "manifest.json").read_text(encoding="utf-8"))
+
+          # 1. Verify official tracks BEFORE running any untrusted bundle code.
+          vt = subprocess.run(
+              ["python", "-m", "homobench", "verify-tracks"],
+              capture_output=True,
+              text=True,
+              timeout=300,
+          )
+          verify_tracks_ok = vt.returncode == 0
+          verify_tracks_output = (vt.stdout + "\n" + vt.stderr).strip()[-4000:]
+
+          results = []
+          for item in manifest.get("pre_rejected", []):
+              results.append({
+                  "filename": item["filename"],
+                  "path": item["path"],
+                  "bundle_sha256": None,
+                  "trust_tier": "rejected",
+                  "tampered": False,
+                  "mock_detected": False,
+                  "hash_mismatch": False,
+                  "exit_code": -1,
+                  "error": item["error"],
+                  "runs": [],
+              })
+
+          for item in manifest.get("changed_bundles", []):
+              bundle_path = Path(item["local_path"])
+              filename = item["filename"]
+              stem = filename[: -len(".bundle.json")] if filename.endswith(".bundle.json") else bundle_path.stem
+              out_path = regraded_dir / f"{stem}.json"
+              raw_bytes = bundle_path.read_bytes()
+              digest = hashlib.sha256(raw_bytes).hexdigest()
+
+              if not verify_tracks_ok:
+                  results.append({
+                      "filename": filename,
+                      "path": item["path"],
+                      "bundle_sha256": digest,
+                      "trust_tier": "rejected",
+                      "tampered": False,
+                      "mock_detected": False,
+                      "hash_mismatch": False,
+                      "exit_code": -1,
+                      "error": "Base track verification failed; refusing to regrade.",
+                      "runs": [],
+                  })
+                  continue
+
+              try:
+                  proc = subprocess.run(
+                      ["python", "-m", "homobench", "regrade", str(bundle_path), "--out", str(out_path)],
+                      capture_output=True,
+                      text=True,
+                      timeout=300,
+                  )
+              except subprocess.TimeoutExpired:
+                  results.append({
+                      "filename": filename,
+                      "path": item["path"],
+                      "bundle_sha256": digest,
+                      "trust_tier": "rejected",
+                      "tampered": False,
+                      "mock_detected": False,
+                      "hash_mismatch": False,
+                      "exit_code": -1,
+                      "error": "Regrade timed out after 300s.",
+                      "runs": [],
+                  })
+                  continue
+
+              report = None
+              if out_path.is_file():
+                  try:
+                      report = json.loads(out_path.read_text(encoding="utf-8"))
+                  except json.JSONDecodeError as exc:
+                      report = None
+                      parse_err = f"Invalid JSON from regrade output: {exc}"
+                  else:
+                      parse_err = ""
+              else:
+                  parse_err = "regrade did not write an output JSON file."
+
+              if isinstance(report, dict):
+                  tampered = bool(report.get("tampered", False))
+                  mock_detected = bool(report.get("mock", False) or report.get("mock_detected", False))
+                  hash_mismatch = bool(report.get("hash_mismatch", False))
+                  raw_tier = str(report.get("trust_tier", "rejected"))
+                  if proc.returncode != 0 or tampered or mock_detected or hash_mismatch or raw_tier not in ("diff-verified", "official"):
+                      trust_tier = "rejected"
+                  else:
+                      trust_tier = raw_tier
+
+                  err_msg = str(report.get("error") or "").strip()
+                  if not err_msg and proc.returncode != 0:
+                      err_msg = (proc.stderr or proc.stdout).strip()[-1000:]
+
+                  raw_runs = report.get("verified_entries")
+                  if not isinstance(raw_runs, list):
+                      raw_runs = report.get("entries")
+                  if not isinstance(raw_runs, list):
+                      raw_runs = report.get("runs")
+                  if not isinstance(raw_runs, list):
+                      raw_runs = []
+
+                  runs_summary = []
+                  for entry in raw_runs:
+                      if not isinstance(entry, dict):
+                          continue
+                      score = entry.get("score") if isinstance(entry.get("score"), dict) else entry.get("recomputed_score")
+                      if not isinstance(score, dict):
+                          score = {}
+                      runs_summary.append({
+                          "track_id": str(entry.get("track_id", "")),
+                          "recipe_id": str(entry.get("recipe_id", "")),
+                          "pass_rate": score.get("pass_rate"),
+                          "cleanliness": score.get("cleanliness"),
+                          "review_f1": score.get("review_f1"),
+                          "wall_seconds": score.get("wall_seconds"),
+                          "estimated_total_usd": score.get("estimated_total_usd"),
+                          "tampered": bool(entry.get("tampered", False)),
+                      })
+
+                  results.append({
+                      "filename": filename,
+                      "path": item["path"],
+                      "bundle_sha256": digest,
+                      "trust_tier": trust_tier,
+                      "tampered": tampered,
+                      "mock_detected": mock_detected,
+                      "hash_mismatch": hash_mismatch,
+                      "exit_code": proc.returncode,
+                      "error": err_msg,
+                      "runs": runs_summary,
+                  })
+              else:
+                  err_msg = ((proc.stderr or proc.stdout).strip() or parse_err)[-1000:]
+                  results.append({
+                      "filename": filename,
+                      "path": item["path"],
+                      "bundle_sha256": digest,
+                      "trust_tier": "rejected",
+                      "tampered": False,
+                      "mock_detected": False,
+                      "hash_mismatch": False,
+                      "exit_code": proc.returncode,
+                      "error": err_msg,
+                      "runs": [],
+                  })
+
+          summary = {
+              "verify_tracks_ok": verify_tracks_ok,
+              "verify_tracks_output": verify_tracks_output,
+              "skipped_files": manifest.get("skipped_files", []),
+              "results": results,
+          }
+          (regraded_dir / "summary.json").write_text(
+              json.dumps(summary, indent=2), encoding="utf-8"
+          )
+          PY
+
+      - name: Upload plain JSON regrade results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regrade-results
+          path: regraded/*.json
+          if-no-files-found: error
+          retention-days: 7
+
+  report-summary:
+    name: Publish regrade summary
+    needs: regrade-untrusted
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+
+    steps:
+      - name: Download JSON regrade artifact only
+        uses: actions/download-artifact@v4
+        with:
+          name: regrade-results
+          path: regrade-results
+
+      - name: Write Markdown summary and enforce verdict
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          def cell(value, limit=180):
+              text = "" if value is None else str(value)
+              text = text.replace("\r", " ").replace("\n", " ").replace("|", "\\|").strip()
+              if len(text) > limit:
+                  text = text[: limit - 3] + "..."
+              return text
+
+          def fmt_num(value, digits=4):
+              if isinstance(value, bool) or not isinstance(value, (int, float)):
+                  return "N/A"
+              return f"{value:.{digits}f}"
+
+          summary_path = Path("regrade-results/summary.json")
+          step_summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          lines = ["## HomoBench Submission Regrade Summary", ""]
+
+          if not summary_path.is_file():
+              lines.append("**FAIL**: Missing `summary.json` artifact from `regrade-untrusted`.")
+              with step_summary.open("a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+              sys.exit(1)
+
+          data = json.loads(summary_path.read_text(encoding="utf-8"))
+          vt_ok = bool(data.get("verify_tracks_ok"))
+          lines.append(f"- Trusted base `verify-tracks`: **{'PASS' if vt_ok else 'FAIL'}**")
+
+          results = data.get("results", [])
+          failed = not vt_ok
+
+          if not results:
+              lines.append("- No changed `submissions/*.bundle.json` files detected in this PR.")
+          else:
+              lines.append("")
+              lines.append("| Bundle | Trust tier | Tampered | Mock | Hash mismatch | SHA-256 (prefix) | Notes |")
+              lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+              for r in results:
+                  tier = cell(r.get("trust_tier", "rejected"))
+                  tampered = bool(r.get("tampered"))
+                  mock_det = bool(r.get("mock_detected"))
+                  hash_mm = bool(r.get("hash_mismatch"))
+                  digest = str(r.get("bundle_sha256") or "")[:12] or "N/A"
+                  notes = cell(r.get("error") or ("OK" if tier in ("diff-verified", "official") else "Rejected"))
+                  lines.append(
+                      f"| `{cell(r.get('filename'))}` | `{tier}` | "
+                      f"{'YES' if tampered else 'no'} | {'YES' if mock_det else 'no'} | "
+                      f"{'YES' if hash_mm else 'no'} | `{cell(digest)}` | {notes} |"
+                  )
+                  if tier not in ("diff-verified", "official") or tampered or mock_det or hash_mm:
+                      failed = True
+
+              run_rows = []
+              for r in results:
+                  for run in r.get("runs", []):
+                      run_rows.append(
+                          f"| `{cell(r.get('filename'))}` | `{cell(run.get('track_id'))}` | "
+                          f"`{cell(run.get('recipe_id'))}` | {fmt_num(run.get('pass_rate'), 3)} | "
+                          f"{fmt_num(run.get('cleanliness'), 3)} | {fmt_num(run.get('review_f1'), 3)} | "
+                          f"{fmt_num(run.get('wall_seconds'), 2)} | {fmt_num(run.get('estimated_total_usd'), 4)} | "
+                          f"{'YES' if run.get('tampered') else 'no'} |"
+                      )
+              if run_rows:
+                  lines.extend([
+                      "",
+                      "### Recomputed Run Scores",
+                      "",
+                      "| Bundle | Track | Recipe | Pass rate | Cleanliness | Review F1 | Wall (s) | Est. USD | Tampered |",
+                      "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+                      *run_rows,
+                  ])
+
+          lines.extend([
+              "",
+              "> Trust note: `diff-verified` confirms the final artifact passed independent deterministic re-grading. "
+              "Wall-clock time, token counts, and harness/model traces remain self-declared unless `trust_tier` is `official`.",
+          ])
+
+          with step_summary.open("a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+
+          if not vt_ok:
+              print("verify-tracks failed:", data.get("verify_tracks_output", ""), file=sys.stderr)
+          if failed:
+              sys.exit(1)
+          PY

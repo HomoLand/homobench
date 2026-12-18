@@ -1,0 +1,128 @@
+name: Publish Arena
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "submissions/**"
+      - "arena/**"
+      - "worker/**"
+      - "tracks/**"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publish-arena-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-leaderboard-untrusted:
+    name: Build unified leaderboard (secret-free)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build leaderboard.json
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p dist-data
+          python -m homobench build-leaderboard \
+            --submissions submissions \
+            --out dist-data/leaderboard.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("dist-data/leaderboard.json")
+          payload = json.loads(path.read_text(encoding="utf-8"))
+          if payload.get("schema_version") != 2 or not isinstance(payload.get("entries"), list):
+              raise SystemExit("Generated leaderboard.json does not match schema_version 2.")
+          print(f"Built leaderboard.json with {len(payload['entries'])} entries.")
+          PY
+
+      - name: Upload leaderboard data artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: leaderboard-data
+          path: dist-data/leaderboard.json
+          if-no-files-found: error
+          retention-days: 14
+
+  build-and-deploy:
+    name: Build Arena UI and optionally deploy
+    needs: build-leaderboard-untrusted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download leaderboard data artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: leaderboard-data
+          path: arena/public/data
+
+      - name: Verify copied leaderboard.json
+        run: |
+          set -euo pipefail
+          test -s arena/public/data/leaderboard.json
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build Arena web UI
+        working-directory: arena
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+
+      - name: Upload Arena build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-dist
+          path: arena/dist
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Deploy Worker and static assets (if configured)
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "CLOUDFLARE_API_TOKEN secret is not set; skipping wrangler deploy."
+            exit 0
+          fi
+          if [ -n "${CF_ACCOUNT_ID:-}" ]; then
+            export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT_ID"
+          fi
+          npx --yes wrangler deploy

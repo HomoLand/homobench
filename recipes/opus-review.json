@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "opus-review",
+  "name": "Opus Review",
+  "author": "HomoBench Official",
+  "description": "Single Opus High reviewer via agy, also available for coding.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "agy", "model": "claude-opus-5-5-high" }
+  },
+  "reviewers": []
+}

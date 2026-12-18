@@ -7,9 +7,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .bundle import build_leaderboard, pack_run, regrade_bundle, submit_bundle, write_json
+from .recipes import list_recipes, load_recipe, validate_compatibility
 from .report import render_markdown, write_results
 from .tracks import TRACKS_DIR, discover_tracks, load_track, verify_track
-from .workflows import WORKFLOWS, run_workflow
+from .workflows import WORKFLOWS, run_recipe
+
+WARNING = ("Warning: coding-track regrade executes submitted Python code. "
+           "Only run trusted submissions or use an isolated, secret-free environment.")
 
 
 def _selection(csv: str, choices) -> list[str]:
@@ -28,15 +33,59 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("--track")
     run = sub.add_parser("run", help="Benchmark a track × workflow matrix")
     run.add_argument("--tracks", required=True, help="Comma-separated track IDs")
-    run.add_argument("--workflows", required=True, help="Comma-separated workflow IDs")
+    selection = run.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--workflows", help="Comma-separated v0.1 workflow IDs")
+    selection.add_argument("--recipes", "--recipe", help="Comma-separated recipe IDs or JSON paths")
     run.add_argument("--mock", action="store_true")
     run.add_argument("--timeout", type=float, default=240, help="Seconds per agent call")
     run.add_argument("--out", type=Path, default=Path("results/run.json"))
     report = sub.add_parser("report", help="Render a saved leaderboard")
     report.add_argument("results", type=Path)
     report.add_argument("--out", type=Path)
+    sub.add_parser("recipes", help="List built-in Arena recipes")
+    pack = sub.add_parser("pack", help="Package a saved run as Bundle v1")
+    pack.add_argument("results", type=Path)
+    pack.add_argument("--author", required=True)
+    pack.add_argument("--notes", default="")
+    pack.add_argument("--out", type=Path, required=True)
+    pack.add_argument("--allow-mock-for-test", action="store_true")
+    regrade = sub.add_parser("regrade", help="Replay a submission without agents")
+    regrade.add_argument("bundle", type=Path)
+    regrade.add_argument("--allow-hash-mismatch", action="store_true")
+    regrade.add_argument("--out", type=Path)
+    submit = sub.add_parser("submit", help="Upload a submission to an Arena endpoint")
+    submit.add_argument("bundle", type=Path)
+    submit.add_argument("--endpoint", "--api", required=True)
+    submit.add_argument("--timeout", type=float, default=30)
+    board = sub.add_parser("build-leaderboard", help="Regrade submissions and write LeaderboardPayload v2")
+    board.add_argument("paths", type=Path, nargs="*")
+    board.add_argument("--submissions", type=Path, nargs="+")
+    board.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command == "recipes":
+            for recipe in list_recipes():
+                print(f"{recipe.id}\t{recipe.topology}\t{recipe.name}")
+            return 0
+        if args.command == "pack":
+            pack_run(args.results, args.out, args.author, args.notes, args.allow_mock_for_test)
+            print(f"Wrote {args.out}")
+            return 0
+        if args.command == "submit":
+            print(json.dumps(submit_bundle(args.bundle, args.endpoint, args.timeout), ensure_ascii=False))
+            return 0
+        if args.command in ("regrade", "build-leaderboard"):
+            print(WARNING, file=sys.stderr, flush=True)
+            if args.command == "build-leaderboard":
+                paths = args.paths + (args.submissions or [])
+                payload = build_leaderboard(paths or [Path("submissions")], args.out)
+                print(f"Wrote {len(payload['entries'])} entries to {args.out}")
+                return 0
+            result = regrade_bundle(args.bundle, args.allow_hash_mismatch)
+            if args.out:
+                write_json(args.out, result)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return int(result["trust_tier"] == "rejected")
         if args.command == "report":
             text = render_markdown(json.loads(args.results.read_text(encoding="utf-8")))
             if args.out:
@@ -64,13 +113,19 @@ def main(argv: list[str] | None = None) -> int:
             return int(failed)
         if not math.isfinite(args.timeout) or args.timeout <= 0:
             raise ValueError("Timeout must be positive and finite")
-        workflows = _selection(args.workflows, WORKFLOWS)
+        choices = (_selection(args.workflows, WORKFLOWS) if args.workflows is not None
+                   else dict.fromkeys(part.strip() for part in args.recipes.split(",")))
+        recipes = [load_recipe(value) for value in choices]
+        if len({r.id for r in recipes}) != len(recipes):
+            raise ValueError("Different recipe selections use the same id")
         selected = [load_track(tracks[name]) for name in _selection(args.tracks, tracks)]
+        matrix = [(track, recipe) for track in selected for recipe in recipes]
+        for track, recipe in matrix:
+            validate_compatibility(recipe, track)
         results = []
-        for track in selected:
-            for workflow in workflows:
-                print(f"Running {track.id} / {workflow}", flush=True)
-                results.append(run_workflow(track, workflow, args.timeout, args.mock))
+        for track, recipe in matrix:
+            print(f"Running {track.id} / {recipe.id}", flush=True)
+            results.append(run_recipe(track, recipe, args.timeout, args.mock))
         write_results(args.out, results, args.mock)
         print(f"Wrote {args.out} and {args.out.with_suffix('.md')}")
         return 0

@@ -2,6 +2,44 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NotRequired, TypedDict
+
+
+@dataclass(frozen=True)
+class NodeSpec:
+    harness: str
+    model: str
+    effort: str | None = None
+    extra_args: tuple[str, ...] = ()
+    command_template: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict:
+        data = {"harness": self.harness, "model": self.model}
+        if self.effort:
+            data["effort"] = self.effort
+        if self.extra_args:
+            data["extra_args"] = list(self.extra_args)
+        if self.command_template:
+            data["command_template"] = list(self.command_template)
+        return data
+
+
+@dataclass(frozen=True)
+class RecipeSpec:
+    id: str
+    topology: str
+    nodes: dict[str, NodeSpec]
+    reviewers: tuple[NodeSpec, ...] = ()
+    name: str = ""
+    author: str = ""
+    description: str = ""
+    schema_version: int = 2
+
+    def to_dict(self) -> dict:
+        return dict(schema_version=self.schema_version, id=self.id, name=self.name or self.id,
+                    author=self.author, description=self.description, topology=self.topology,
+                    nodes={k: v.to_dict() for k, v in self.nodes.items()},
+                    reviewers=[node.to_dict() for node in self.reviewers])
 
 
 @dataclass(frozen=True)
@@ -77,6 +115,11 @@ class AgentCallResult:
     external_quota: bool = False
     raw_error: str | None = None
     phase: str = ""
+    harness: str = ""
+    effort: str | None = None
+
+
+CallTrace = AgentCallResult
 
 
 @dataclass
@@ -90,6 +133,7 @@ class TestResult:
     details: str = ""
     runner_error: str | None = None
     timed_out: bool = False
+    test_ids: list[str] = field(default_factory=list)
 
     @property
     def valid(self) -> bool:
@@ -115,6 +159,8 @@ class Score:
     false_block_rate: float | None = None
     finding_recall: float | None = None
     optional_hit_rate: float | None = None
+    estimated_total_usd: float | None = None
+    external_calls: int = 0
 
 
 @dataclass
@@ -143,3 +189,33 @@ class RunReport:
     workflow_violations: list[str] = field(default_factory=list)
     merge_conflicts: list[str] = field(default_factory=list)
     failed_slices: list[str] = field(default_factory=list)
+    recipe_id: str = ""
+    recipe_fingerprint: str = ""
+    recipe: RecipeSpec | None = None
+    regrade_capable: bool = False
+    changes: dict | None = None
+    track_hash: str = ""
+
+
+class SubmissionBundle(TypedDict):
+    bundle_version: int
+    submission_id: str
+    created_at: str
+    author: str
+    notes: str
+    mock: bool
+    trust_tier: str
+    environment: dict
+    track_hashes: dict[str, str]
+    recipes: dict[str, dict]
+    runs: list[dict]
+
+
+class RegradeReport(TypedDict):
+    submission_id: str
+    trust_tier: str
+    tampered: bool
+    errors: list[str]
+    error: NotRequired[str]
+    verified_entries: list[dict]
+    runs: list[dict]

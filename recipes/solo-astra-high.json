@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "id": "solo-astra-high",
+  "name": "Solo Astra High",
+  "author": "HomoBench Official",
+  "description": "Astra uses high effort for coding and xhigh for read-only review.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "astra", "model": "gpt-6.3-astra", "effort": "high" },
+    "review": { "harness": "astra", "model": "gpt-6.3-astra", "effort": "xhigh" }
+  },
+  "reviewers": []
+}

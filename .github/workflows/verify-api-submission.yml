@@ -1,0 +1,407 @@
+name: Verify API Submission
+
+on:
+  repository_dispatch:
+    types:
+      - regrade_submission
+  workflow_dispatch:
+    inputs:
+      submission_id:
+        description: "Server-assigned submission ID (sub_...)"
+        required: true
+        type: string
+      bundle_sha256:
+        description: "Expected SHA-256 hex digest (64 hex chars)"
+        required: true
+        type: string
+      api_base:
+        description: "Worker API base URL (https://...)"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  regrade-untrusted:
+    name: Download, verify SHA-256, and regrade (secret-free)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out trusted base repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download raw bundle, verify digest, and run regrade
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          DISPATCH_SUBMISSION_ID: ${{ github.event.client_payload.submission_id || inputs.submission_id }}
+          DISPATCH_BUNDLE_SHA256: ${{ github.event.client_payload.bundle_sha256 || inputs.bundle_sha256 }}
+          DISPATCH_API_BASE: ${{ github.event.client_payload.api_base || inputs.api_base }}
+          ALLOWED_API_BASE: ${{ vars.ALLOWED_API_BASE }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import ipaddress
+          import json
+          import os
+          import re
+          import subprocess
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          MAX_BYTES = 2 * 1024 * 1024  # 2,097,152 bytes
+          ID_RE = re.compile(r"^sub_[A-Za-z0-9_-]{8,64}$")
+          SHA_RE = re.compile(r"^[a-fA-F0-9]{64}$")
+
+          class _NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  raise urllib.error.HTTPError(req.full_url, code, "Redirects are disallowed", headers, fp)
+
+          def validate_api_base(raw: str, allowed: str) -> str:
+              base = raw.strip().rstrip("/")
+              parsed = urllib.parse.urlsplit(base)
+              if parsed.scheme != "https" or not parsed.hostname:
+                  raise ValueError("api_base must be an https:// URL with a hostname.")
+              if parsed.username or parsed.password or parsed.query or parsed.fragment:
+                  raise ValueError("api_base must not include credentials, query, or fragment.")
+              if parsed.hostname.lower() == "localhost":
+                  raise ValueError("api_base must not target localhost.")
+              try:
+                  ip = ipaddress.ip_address(parsed.hostname)
+                  if not ip.is_global:
+                      raise ValueError("api_base must not target a non-global IP address.")
+              except ValueError as exc:
+                  if "non-global" in str(exc):
+                      raise
+              if allowed.strip():
+                  allowed_parsed = urllib.parse.urlsplit(allowed.strip().rstrip("/"))
+                  if (parsed.scheme, parsed.netloc) != (allowed_parsed.scheme, allowed_parsed.netloc):
+                      raise ValueError("api_base origin does not match ALLOWED_API_BASE.")
+              return base
+
+          def write_payload(out_dir: Path, payload: dict) -> None:
+              out_dir.mkdir(parents=True, exist_ok=True)
+              (out_dir / "callback-payload.json").write_text(
+                  json.dumps(payload, indent=2), encoding="utf-8"
+              )
+
+          submission_id = os.environ.get("DISPATCH_SUBMISSION_ID", "").strip()
+          expected_sha = os.environ.get("DISPATCH_BUNDLE_SHA256", "").strip().lower()
+          raw_api_base = os.environ.get("DISPATCH_API_BASE", "").strip()
+          allowed_api_base = os.environ.get("ALLOWED_API_BASE", "").strip()
+
+          if not ID_RE.fullmatch(submission_id):
+              raise SystemExit(f"Invalid submission_id format: {submission_id!r}")
+          if not SHA_RE.fullmatch(expected_sha):
+              raise SystemExit("Invalid bundle_sha256 format (expected 64 hex chars).")
+          api_base = validate_api_base(raw_api_base, allowed_api_base)
+
+          payload_dir = Path("verify-api-payload")
+          work_dir = Path("api-work")
+          work_dir.mkdir(parents=True, exist_ok=True)
+
+          def reject(reason: str, actual_sha: str | None = None, extra: dict | None = None) -> None:
+              diag = {"reason": reason, "actual_sha256": actual_sha}
+              if extra:
+                  diag.update(extra)
+              write_payload(payload_dir, {
+                  "submission_id": submission_id,
+                  "bundle_sha256": expected_sha,
+                  "trust_tier": "rejected",
+                  "verified_entries": [],
+                  "diagnostics": diag,
+              })
+              raise SystemExit(0)
+
+          # 1. Fetch exact raw R2 bundle bytes (?raw=1) with strict 2 MB ceiling.
+          url = f"{api_base}/api/submissions/{urllib.parse.quote(submission_id, safe='')}?raw=1"
+          opener = urllib.request.build_opener(_NoRedirect)
+          req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "homobench-ci/0.2"})
+          try:
+              with opener.open(req, timeout=30) as resp:
+                  header_sha = (resp.headers.get("X-HomoBench-Bundle-Sha256") or "").strip().lower()
+                  chunks = []
+                  total = 0
+                  while True:
+                      chunk = resp.read(65536)
+                      if not chunk:
+                          break
+                      total += len(chunk)
+                      if total > MAX_BYTES:
+                          reject(f"Downloaded bundle exceeds 2 MB limit (>{MAX_BYTES} bytes).")
+                      chunks.append(chunk)
+                  raw_bytes = b"".join(chunks)
+          except urllib.error.HTTPError as exc:
+              reject(f"Failed to download raw bundle: HTTP {exc.code}.")
+          except (urllib.error.URLError, TimeoutError, OSError) as exc:
+              reject(f"Network error downloading raw bundle: {exc}")
+
+          # 2. Strictly verify raw bytes SHA-256 BEFORE touching disk or running regrade.
+          actual_sha = hashlib.sha256(raw_bytes).hexdigest().lower()
+          if header_sha and header_sha != expected_sha:
+              reject("Response X-HomoBench-Bundle-Sha256 header mismatch.", actual_sha=actual_sha)
+          if actual_sha != expected_sha:
+              reject("SHA-256 digest mismatch between downloaded bundle and dispatch payload.", actual_sha=actual_sha)
+
+          bundle_path = work_dir / f"{submission_id}.bundle.json"
+          out_path = work_dir / f"{submission_id}.regraded.json"
+          bundle_path.write_bytes(raw_bytes)
+
+          # 3. Verify trusted base tracks before executing untrusted submission code.
+          vt = subprocess.run(
+              ["python", "-m", "homobench", "verify-tracks"],
+              capture_output=True,
+              text=True,
+              timeout=300,
+          )
+          if vt.returncode != 0:
+              reject(
+                  "Base track verification failed; refusing to regrade.",
+                  actual_sha=actual_sha,
+                  extra={"verify_tracks_output": (vt.stdout + "\n" + vt.stderr).strip()[-2000:]},
+              )
+
+          # 4. Run zero-LLM deterministic regrade on verified bundle bytes.
+          try:
+              proc = subprocess.run(
+                  ["python", "-m", "homobench", "regrade", str(bundle_path), "--out", str(out_path)],
+                  capture_output=True,
+                  text=True,
+                  timeout=300,
+              )
+          except subprocess.TimeoutExpired:
+              reject("homobench regrade timed out after 300s.", actual_sha=actual_sha)
+
+          if not out_path.is_file():
+              err = (proc.stderr or proc.stdout).strip()[-1000:]
+              reject(f"homobench regrade produced no output file (exit {proc.returncode}): {err}", actual_sha=actual_sha)
+
+          try:
+              report = json.loads(out_path.read_text(encoding="utf-8"))
+          except json.JSONDecodeError as exc:
+              reject(f"Invalid JSON from homobench regrade: {exc}", actual_sha=actual_sha)
+
+          if not isinstance(report, dict):
+              reject("Regrade output root is not a JSON object.", actual_sha=actual_sha)
+
+          tampered = bool(report.get("tampered", False))
+          mock_detected = bool(report.get("mock", False) or report.get("mock_detected", False))
+          hash_mismatch = bool(report.get("hash_mismatch", False))
+          raw_tier = str(report.get("trust_tier", "rejected"))
+
+          if proc.returncode != 0 or tampered or mock_detected or hash_mismatch or raw_tier != "diff-verified":
+              err = str(report.get("error") or (proc.stderr or proc.stdout)).strip()[-1000:]
+              reject(
+                  err or "Bundle failed regrade verification.",
+                  actual_sha=actual_sha,
+                  extra={
+                      "exit_code": proc.returncode,
+                      "tampered": tampered,
+                      "mock_detected": mock_detected,
+                      "hash_mismatch": hash_mismatch,
+                      "raw_tier": raw_tier,
+                  },
+              )
+
+          raw_entries = report.get("verified_entries")
+          if not isinstance(raw_entries, list):
+              raw_entries = report.get("entries")
+          if not isinstance(raw_entries, list):
+              raw_entries = []
+
+          verified_entries = []
+          for entry in raw_entries:
+              if not isinstance(entry, dict):
+                  continue
+              sanitized = dict(entry)
+              sanitized["submission_id"] = submission_id
+              if sanitized.get("track_id") and sanitized.get("recipe_id"):
+                  sanitized["entry_id"] = f"{submission_id}::{sanitized['track_id']}::{sanitized['recipe_id']}"
+              sanitized["trust_tier"] = raw_tier
+              verified_entries.append(sanitized)
+
+          write_payload(payload_dir, {
+              "submission_id": submission_id,
+              "bundle_sha256": expected_sha,
+              "trust_tier": raw_tier,
+              "verified_entries": verified_entries,
+              "diagnostics": {
+                  "reason": "Verified cleanly by deterministic regrade.",
+                  "actual_sha256": actual_sha,
+                  "exit_code": proc.returncode,
+                  "tampered": False,
+                  "mock_detected": False,
+                  "hash_mismatch": False,
+                  "entry_count": len(verified_entries),
+              },
+          })
+          print(f"Verified {submission_id} -> {raw_tier} ({len(verified_entries)} entries).")
+          PY
+
+      - name: Upload sanitized verification JSON artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-regrade-payload
+          path: verify-api-payload/callback-payload.json
+          if-no-files-found: error
+          retention-days: 7
+
+  callback-worker:
+    name: Callback Worker /api/admin/verify
+    needs: regrade-untrusted
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+
+    steps:
+      - name: Download JSON verification payload only
+        uses: actions/download-artifact@v4
+        with:
+          name: api-regrade-payload
+          path: verify-api-payload
+
+      - name: POST authoritative verdict to /api/admin/verify
+        env:
+          ADMIN_VERIFY_TOKEN: ${{ secrets.ADMIN_VERIFY_TOKEN }}
+          REGRADE_JOB_RESULT: ${{ needs.regrade-untrusted.result }}
+          DISPATCH_SUBMISSION_ID: ${{ github.event.client_payload.submission_id || inputs.submission_id }}
+          DISPATCH_BUNDLE_SHA256: ${{ github.event.client_payload.bundle_sha256 || inputs.bundle_sha256 }}
+          DISPATCH_API_BASE: ${{ github.event.client_payload.api_base || inputs.api_base }}
+          ALLOWED_API_BASE: ${{ vars.ALLOWED_API_BASE }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import ipaddress
+          import json
+          import os
+          import re
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          ID_RE = re.compile(r"^sub_[A-Za-z0-9_-]{8,64}$")
+          SHA_RE = re.compile(r"^[a-fA-F0-9]{64}$")
+          # Community API verification may ONLY grant diff-verified or rejected (never official).
+          ALLOWED_TIERS = {"diff-verified", "rejected"}
+
+          class _NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  raise urllib.error.HTTPError(req.full_url, code, "Redirects are disallowed", headers, fp)
+
+          def validate_api_base(raw: str, allowed: str) -> str:
+              base = raw.strip().rstrip("/")
+              parsed = urllib.parse.urlsplit(base)
+              if parsed.scheme != "https" or not parsed.hostname:
+                  raise ValueError("api_base must be an https:// URL with a hostname.")
+              if parsed.username or parsed.password or parsed.query or parsed.fragment:
+                  raise ValueError("api_base must not include credentials, query, or fragment.")
+              if parsed.hostname.lower() == "localhost":
+                  raise ValueError("api_base must not target localhost.")
+              try:
+                  ip = ipaddress.ip_address(parsed.hostname)
+                  if not ip.is_global:
+                      raise ValueError("api_base must not target a non-global IP address.")
+              except ValueError as exc:
+                  if "non-global" in str(exc):
+                      raise
+              if allowed.strip():
+                  allowed_parsed = urllib.parse.urlsplit(allowed.strip().rstrip("/"))
+                  if (parsed.scheme, parsed.netloc) != (allowed_parsed.scheme, allowed_parsed.netloc):
+                      raise ValueError("api_base origin does not match ALLOWED_API_BASE.")
+              return base
+
+          token = os.environ.get("ADMIN_VERIFY_TOKEN", "").strip()
+          if not token:
+              raise SystemExit("ADMIN_VERIFY_TOKEN secret is not configured.")
+
+          submission_id = os.environ.get("DISPATCH_SUBMISSION_ID", "").strip()
+          expected_sha = os.environ.get("DISPATCH_BUNDLE_SHA256", "").strip().lower()
+          api_base = validate_api_base(
+              os.environ.get("DISPATCH_API_BASE", ""),
+              os.environ.get("ALLOWED_API_BASE", ""),
+          )
+
+          if not ID_RE.fullmatch(submission_id) or not SHA_RE.fullmatch(expected_sha):
+              raise SystemExit("Invalid dispatch submission_id or bundle_sha256.")
+
+          regrade_job_result = os.environ.get("REGRADE_JOB_RESULT", "").strip().lower()
+          payload_path = Path("verify-api-payload/callback-payload.json")
+          if regrade_job_result != "success" or not payload_path.is_file():
+              # Refuse to trust artifacts from a failed/cancelled untrusted job.
+              trust_tier = "rejected"
+              verified_entries = []
+              reason = f"regrade-untrusted result={regrade_job_result!r}; refusing verification."
+          else:
+              data = json.loads(payload_path.read_text(encoding="utf-8"))
+              if data.get("submission_id") != submission_id or str(data.get("bundle_sha256", "")).lower() != expected_sha:
+                  raise SystemExit("Artifact submission_id or bundle_sha256 does not match dispatch event.")
+              trust_tier = str(data.get("trust_tier", "rejected"))
+              if trust_tier not in ALLOWED_TIERS:
+                  trust_tier = "rejected"
+              verified_entries = data.get("verified_entries", []) if trust_tier == "diff-verified" else []
+              if not isinstance(verified_entries, list):
+                  verified_entries = []
+              reason = str((data.get("diagnostics") or {}).get("reason", ""))
+
+          body = json.dumps({
+              "submission_id": submission_id,
+              "bundle_sha256": expected_sha,
+              "trust_tier": trust_tier,
+              "verified_entries": verified_entries,
+          }).encode("utf-8")
+
+          url = f"{api_base}/api/admin/verify"
+          req = urllib.request.Request(
+              url,
+              data=body,
+              method="POST",
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "Content-Type": "application/json",
+                  "User-Agent": "homobench-ci/0.2",
+              },
+          )
+          opener = urllib.request.build_opener(_NoRedirect)
+          try:
+              with opener.open(req, timeout=30) as resp:
+                  resp_body = resp.read(4096).decode("utf-8", errors="replace")
+                  print(f"Worker callback HTTP {resp.status}: {resp_body}")
+          except urllib.error.HTTPError as exc:
+              err_body = exc.read(4096).decode("utf-8", errors="replace")
+              print(f"Worker callback failed HTTP {exc.code}: {err_body}", file=sys.stderr)
+              raise SystemExit(1)
+
+          summary_file = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          safe_reason = reason.replace("\r", " ").replace("\n", " ").replace("|", "\\|")[:300]
+          with summary_file.open("a", encoding="utf-8") as fh:
+              fh.write(
+                  "\n".join([
+                      "## API Submission Verification Callback",
+                      "",
+                      f"- Submission ID: `{submission_id}`",
+                      f"- SHA-256: `{expected_sha[:12]}...`",
+                      f"- Verdict: `{trust_tier}`",
+                      f"- Verified entries sent: `{len(verified_entries)}`",
+                      f"- Notes: {safe_reason or 'OK'}",
+                      "",
+                  ])
+              )
+          PY

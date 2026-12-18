@@ -1,0 +1,15 @@
+{
+  "schema_version": 2,
+  "id": "neon-plan-helium-zerg",
+  "name": "Neon Plan + Helium Zerg",
+  "author": "HomoBench Official",
+  "description": "Helium scouts, Neon coordinates, and Helium workers implement independent slices where available.",
+  "topology": "plan_zerg",
+  "nodes": {
+    "scout": { "harness": "agy", "model": "gemini-helium-medium" },
+    "plan": { "harness": "agy", "model": "gemini-4-neon-high" },
+    "code": { "harness": "agy", "model": "gemini-helium-high" },
+    "review": { "harness": "agy", "model": "gemini-helium-xhigh" }
+  },
+  "reviewers": []
+}

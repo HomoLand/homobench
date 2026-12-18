@@ -1,0 +1,43 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "homobench-arena",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-19",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "assets": {
+    "directory": "../arena/dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "homobench-arena",
+      // Replace with the real ID printed by: wrangler d1 create homobench-arena
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUNDLES",
+      "bucket_name": "homobench-bundles"
+    }
+  ]
+  // Non-secret runtime vars (configure via dashboard or uncomment for deployment):
+  // "vars": {
+  //   "GITHUB_REPO": "owner/homobench",
+  //   "PUBLIC_API_BASE": "https://homobench-arena.example.workers.dev"
+  // }
+  //
+  // Required/optional Wrangler secrets (NEVER commit values here!):
+  //   wrangler secret put ADMIN_VERIFY_TOKEN
+  //   wrangler secret put GITHUB_DISPATCH_TOKEN
+}

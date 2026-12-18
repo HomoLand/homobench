@@ -7,3 +7,7 @@ results/*.md
 results/runs/
 .tmp_work/
 *.log
+arena/node_modules/
+arena/dist/
+worker/node_modules/
+worker/.wrangler/

@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "solo-helium-high",
+  "name": "Solo Helium High",
+  "author": "HomoBench Official",
+  "description": "Helium High implements the task or reviews each case sequentially.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "agy", "model": "gemini-helium-high" }
+  },
+  "reviewers": []
+}

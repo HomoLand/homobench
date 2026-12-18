@@ -1,0 +1,11 @@
+{
+  "name": "homobench-arena-worker",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency Cloudflare Worker API for HomoBench Arena v0.2",
+  "scripts": {
+    "test": "node --test test/worker.test.mjs",
+    "typecheck": "tsc --noEmit"
+  }
+}
