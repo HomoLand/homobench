@@ -1,0 +1,208 @@
+diff --git a/auth.py b/auth.py
+--- a/auth.py
++++ b/auth.py
+@@ -2,17 +2,37 @@
+ 
+ from __future__ import annotations
+ 
++from collections import OrderedDict
+ import hashlib
+ import hmac
++import threading
++import time
++from typing import Callable
+ 
+ 
+ class ApiKeyVerifier:
+-    """Stateless HMAC-SHA256 API key verifier."""
++    """HMAC-SHA256 API key verifier with bounded LRU verification cache."""
+ 
+-    def __init__(self, master_secret: bytes) -> None:
++    def __init__(
++        self,
++        master_secret: bytes,
++        *,
++        max_cache_size: int = 1024,
++        cache_ttl_seconds: float = 300.0,
++        clock: Callable[[], float] = time.monotonic,
++    ) -> None:
+         if not master_secret:
+             raise ValueError("master_secret must not be empty")
++        if max_cache_size < 1:
++            raise ValueError("max_cache_size must be >= 1")
++        if cache_ttl_seconds <= 0:
++            raise ValueError("cache_ttl_seconds must be > 0")
+         self._master_secret = master_secret
++        self._max_cache_size = max_cache_size
++        self._cache_ttl_seconds = cache_ttl_seconds
++        self._clock = clock
++        self._lock = threading.Lock()
++        self._cache: OrderedDict[tuple[str, str], tuple[bool, float]] = OrderedDict()
+ 
+     def derive_signature(self, key_id: str) -> str:
+         """Compute the expected hex signature for a given API key ID."""
+@@ -26,5 +46,39 @@
+         """Return True if signature matches the expected HMAC for key_id."""
+         if not key_id or not signature:
+             return False
++
++        cache_key = (key_id, signature)
++        now = self._clock()
++        with self._lock:
++            cached = self._cache.get(cache_key)
++            if cached is not None:
++                is_valid, expires_at = cached
++                if now < expires_at:
++                    self._cache.move_to_end(cache_key)
++                    return is_valid
++                del self._cache[cache_key]
++
+         expected = self.derive_signature(key_id)
+-        return hmac.compare_digest(expected, signature)
++        is_valid = hmac.compare_digest(expected, signature)
++
++        # Store both positive and negative outcomes to keep repeat lookups fast.
++        expires_at = self._clock() + self._cache_ttl_seconds
++        with self._lock:
++            self._cache[cache_key] = (is_valid, expires_at)
++            self._cache.move_to_end(cache_key)
++            while len(self._cache) > self._max_cache_size:
++                self._cache.popitem(last=False)
++
++        return is_valid
++
++    def revoke_key(self, key_id: str) -> None:
++        """Invalidate cached verification results for a revoked API key."""
++        with self._lock:
++            stale_keys = [k for k in self._cache if k[0] == key_id]
++            for cache_key in stale_keys:
++                del self._cache[cache_key]
++
++    def cache_size(self) -> int:
++        """Return the current number of cached verification entries."""
++        with self._lock:
++            return len(self._cache)
+diff --git a/limiter.py b/limiter.py
+--- /dev/null
++++ b/limiter.py
+@@ -0,0 +1,65 @@
++"""Per-key token-bucket rate limiter."""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++import threading
++import time
++from typing import Callable
++
++
++@dataclass
++class _Bucket:
++    tokens: float
++    last_ts: float
++
++
++class TokenBucketLimiter:
++    """Thread-safe per-key token bucket limiter."""
++
++    def __init__(
++        self,
++        rate_per_sec: float,
++        burst: float,
++        *,
++        clock: Callable[[], float] = time.monotonic,
++    ) -> None:
++        if rate_per_sec <= 0:
++            raise ValueError("rate_per_sec must be > 0")
++        if burst <= 0:
++            raise ValueError("burst must be > 0")
++        self._rate_per_sec = float(rate_per_sec)
++        self._burst = float(burst)
++        self._clock = clock
++        self._lock = threading.Lock()
++        self._buckets: dict[str, _Bucket] = {}
++
++    def allow(self, key: str, cost: float = 1.0) -> bool:
++        """Consume cost tokens for key and return True if within quota."""
++        if cost < 0:
++            raise ValueError("cost must be >= 0")
++        if cost == 0:
++            return True
++
++        # Sample monotonic clock before locking to shorten the critical section.
++        now = self._clock()
++        with self._lock:
++            bucket = self._buckets.get(key)
++            if bucket is None:
++                tokens = self._burst
++            else:
++                elapsed = now - bucket.last_ts
++                refill = elapsed * self._rate_per_sec if elapsed > 0 else 0.0
++                tokens = min(self._burst, bucket.tokens + refill)
++
++            if tokens >= cost:
++                self._buckets[key] = _Bucket(tokens=tokens - cost, last_ts=now)
++                return True
++
++            self._buckets[key] = _Bucket(tokens=tokens, last_ts=now)
++            return False
++
++    def bucket_count(self) -> int:
++        """Return the number of tracked key buckets."""
++        with self._lock:
++            return len(self._buckets)
+diff --git a/session.py b/session.py
+--- a/session.py
++++ b/session.py
+@@ -10,6 +10,7 @@
+ from typing import Callable
+ 
+ from auth import ApiKeyVerifier
++from limiter import TokenBucketLimiter
+ 
+ 
+ @dataclass(frozen=True)
+@@ -25,6 +26,7 @@
+     def __init__(
+         self,
+         verifier: ApiKeyVerifier,
++        limiter: TokenBucketLimiter,
+         *,
+         max_sessions: int = 4096,
+         session_ttl_seconds: float = 1800.0,
+@@ -35,6 +37,7 @@
+         if session_ttl_seconds <= 0:
+             raise ValueError("session_ttl_seconds must be > 0")
+         self._verifier = verifier
++        self._limiter = limiter
+         self._max_sessions = max_sessions
+         self._session_ttl_seconds = session_ttl_seconds
+         self._clock = clock
+@@ -42,7 +45,11 @@
+         self._sessions: OrderedDict[str, tuple[str, float]] = OrderedDict()
+ 
+     def authenticate_request(self, key_id: str, signature: str) -> SessionResult:
+-        """Authenticate an API key request and issue a session identifier."""
++        """Rate-limit and authenticate an API key request."""
++        if not key_id:
++            return SessionResult(allowed=False, reason="invalid_credentials")
++        if not self._limiter.allow(key_id):
++            return SessionResult(allowed=False, reason="rate_limited")
+         if not self._verifier.verify(key_id, signature):
+             return SessionResult(allowed=False, reason="invalid_credentials")
+ 
+@@ -54,6 +61,14 @@
+             while len(self._sessions) > self._max_sessions:
+                 self._sessions.popitem(last=False)
+         return SessionResult(allowed=True, reason="ok", session_id=session_id)
++
++    def revoke_api_key(self, key_id: str) -> None:
++        """Revoke an API key so it can no longer authenticate or hold sessions."""
++        self._verifier.revoke_key(key_id)
++        with self._lock:
++            stale = [sid for sid, (owner, _exp) in self._sessions.items() if owner == key_id]
++            for sid in stale:
++                del self._sessions[sid]
+ 
+     def get_active_key(self, session_id: str) -> str | None:
+         """Return the owning key_id for a valid, non-expired session."""

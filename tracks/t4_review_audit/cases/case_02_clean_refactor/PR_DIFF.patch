@@ -1,0 +1,237 @@
+diff --git a/cursor.py b/cursor.py
+--- a/cursor.py
++++ b/cursor.py
+@@ -1,9 +1,12 @@
+-"""Pagination cursor helpers."""
++"""Signed keyset pagination cursor codec."""
+ 
+ from __future__ import annotations
+ 
+ import base64
+ import binascii
++from dataclasses import dataclass
++import hashlib
++import hmac
+ import json
+ 
+ 
+@@ -11,22 +14,79 @@
+     """Raised when a pagination cursor cannot be parsed or verified."""
+ 
+ 
+-def encode_offset(offset: int) -> str:
+-    raw = json.dumps({"offset": offset}, separators=(",", ":")).encode("utf-8")
++@dataclass(frozen=True)
++class KeysetCursor:
++    """Immutable cursor pointing to the last record returned in a page."""
++
++    created_at: int
++    item_id: str
++
++
++def _b64encode(raw: bytes) -> str:
+     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+ 
+ 
+-def decode_offset(token: str) -> int:
+-    if not token:
+-        raise CursorError("empty cursor")
+-    padded = token + "=" * (-len(token) % 4)
++def _b64decode(encoded: str) -> bytes:
++    if not encoded:
++        raise CursorError("empty base64 segment")
++    padded = encoded + "=" * (-len(encoded) % 4)
+     try:
+-        data = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+-    except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError) as exc:
+-        raise CursorError("malformed cursor") from exc
+-    if not isinstance(data, dict) or set(data.keys()) != {"offset"}:
+-        raise CursorError("invalid cursor payload")
+-    offset = data["offset"]
+-    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+-        raise CursorError("invalid cursor offset")
+-    return offset
++        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
++    except (binascii.Error, UnicodeEncodeError, ValueError) as exc:
++        raise CursorError("malformed base64 segment") from exc
++    if _b64encode(raw) != encoded:
++        raise CursorError("non-canonical base64 segment")
++    return raw
++
++
++class CursorCodec:
++    """Encodes and verifies HMAC-SHA256 signed keyset cursors."""
++
++    def __init__(self, secret: bytes) -> None:
++        if not secret:
++            raise ValueError("secret must not be empty")
++        self._secret = bytes(secret)
++
++    def _sign(self, payload_bytes: bytes) -> bytes:
++        return hmac.new(self._secret, payload_bytes, hashlib.sha256).digest()
++
++    def encode(self, cursor: KeysetCursor) -> str:
++        """Serialize and sign a keyset cursor into a URL-safe token."""
++        if not isinstance(cursor.created_at, int) or isinstance(cursor.created_at, bool):
++            raise ValueError("created_at must be an int")
++        if not isinstance(cursor.item_id, str) or not cursor.item_id:
++            raise ValueError("item_id must be a non-empty string")
++        payload = json.dumps(
++            {"ts": cursor.created_at, "id": cursor.item_id},
++            sort_keys=True,
++            separators=(",", ":"),
++        ).encode("utf-8")
++        sig = self._sign(payload)
++        return f"{_b64encode(payload)}.{_b64encode(sig)}"
++
++    def decode(self, token: str) -> KeysetCursor:
++        """Verify signature and decode a keyset cursor token."""
++        if not isinstance(token, str) or not token:
++            raise CursorError("cursor must be a non-empty string")
++        parts = token.split(".")
++        if len(parts) != 2:
++            raise CursorError("cursor must have exactly two segments")
++        payload_b64, sig_b64 = parts
++        payload = _b64decode(payload_b64)
++        provided_sig = _b64decode(sig_b64)
++        expected_sig = self._sign(payload)
++        if not hmac.compare_digest(expected_sig, provided_sig):
++            raise CursorError("invalid cursor signature")
++        try:
++            data = json.loads(payload.decode("utf-8"))
++        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
++            raise CursorError("malformed cursor json") from exc
++        if not isinstance(data, dict) or set(data.keys()) != {"ts", "id"}:
++            raise CursorError("invalid cursor payload")
++        ts = data["ts"]
++        item_id = data["id"]
++        if not isinstance(ts, int) or isinstance(ts, bool):
++            raise CursorError("invalid cursor timestamp")
++        if not isinstance(item_id, str) or not item_id:
++            raise CursorError("invalid cursor item_id")
++        return KeysetCursor(created_at=ts, item_id=item_id)
+diff --git a/store.py b/store.py
+--- a/store.py
++++ b/store.py
+@@ -1,11 +1,13 @@
+-"""In-memory record store with offset pagination."""
++"""In-memory record store with copy-on-write keyset pagination."""
+ 
+ from __future__ import annotations
+ 
++from bisect import bisect_right
++from collections import OrderedDict
+ from dataclasses import dataclass
+ import threading
+ 
+-from cursor import decode_offset, encode_offset
++from cursor import CursorCodec, KeysetCursor
+ 
+ 
+ @dataclass(frozen=True)
+@@ -21,34 +23,95 @@
+     next_cursor: str | None
+ 
+ 
++@dataclass(frozen=True)
++class _Snapshot:
++    version: int
++    records: tuple[Record, ...]
++    keys: tuple[tuple[int, str], ...]
++
++
+ class RecordStore:
+-    def __init__(self, *, max_limit: int = 100) -> None:
++    """Thread-safe ordered store supporting signed keyset pagination."""
++
++    def __init__(
++        self,
++        codec: CursorCodec,
++        *,
++        max_limit: int = 100,
++        max_cache_size: int = 256,
++    ) -> None:
+         if max_limit < 1:
+             raise ValueError("max_limit must be >= 1")
++        if max_cache_size < 0:
++            raise ValueError("max_cache_size must be >= 0")
++        self._codec = codec
+         self._max_limit = max_limit
++        self._max_cache_size = max_cache_size
+         self._lock = threading.Lock()
+-        self._records: list[Record] = []
+         self._ids: set[str] = set()
++        self._snapshot = _Snapshot(version=0, records=(), keys=())
++        self._page_cache: OrderedDict[tuple[str | None, int], Page] = OrderedDict()
+ 
+     def add(self, record: Record) -> None:
++        """Insert a record with a unique item_id and publish a new snapshot."""
+         if not isinstance(record.created_at, int) or isinstance(record.created_at, bool):
+             raise ValueError("created_at must be an int")
+         if not isinstance(record.item_id, str) or not record.item_id:
+             raise ValueError("item_id must be a non-empty string")
++        sort_key = (record.created_at, record.item_id)
+         with self._lock:
+             if record.item_id in self._ids:
+                 raise ValueError(f"duplicate item_id: {record.item_id}")
++            current = self._snapshot
++            pos = bisect_right(current.keys, sort_key)
++            new_records = current.records[:pos] + (record,) + current.records[pos:]
++            new_keys = current.keys[:pos] + (sort_key,) + current.keys[pos:]
+             self._ids.add(record.item_id)
+-            self._records.append(record)
+-            self._records.sort(key=lambda r: (r.created_at, r.item_id))
++            self._snapshot = _Snapshot(
++                version=current.version + 1,
++                records=new_records,
++                keys=new_keys,
++            )
++            self._page_cache.clear()
+ 
+     def list_page(self, limit: int, cursor: str | None = None) -> Page:
++        """Return up to limit records strictly after the signed keyset cursor."""
+         if not isinstance(limit, int) or isinstance(limit, bool) or not (1 <= limit <= self._max_limit):
+             raise ValueError(f"limit must be an int in [1, {self._max_limit}]")
+-        offset = decode_offset(cursor) if cursor is not None else 0
++
++        decoded = self._codec.decode(cursor) if cursor is not None else None
++        cache_key = (cursor, limit)
++
+         with self._lock:
+-            page_items = tuple(self._records[offset : offset + limit])
+-            next_offset = offset + len(page_items)
+-            has_more = next_offset < len(self._records)
+-        next_cursor = encode_offset(next_offset) if has_more else None
+-        return Page(items=page_items, next_cursor=next_cursor)
++            if self._max_cache_size > 0:
++                cached = self._page_cache.get(cache_key)
++                if cached is not None:
++                    self._page_cache.move_to_end(cache_key)
++                    return cached
++            snapshot = self._snapshot
++
++        # Binary search and slicing run against the immutable snapshot tuple.
++        if decoded is None:
++            start = 0
++        else:
++            start = bisect_right(snapshot.keys, (decoded.created_at, decoded.item_id))
++
++        window = snapshot.records[start : start + limit + 1]
++        has_more = len(window) > limit
++        items = window[:limit]
++        next_cursor = (
++            self._codec.encode(KeysetCursor(created_at=items[-1].created_at, item_id=items[-1].item_id))
++            if has_more
++            else None
++        )
++        page = Page(items=items, next_cursor=next_cursor)
++
++        if self._max_cache_size > 0:
++            with self._lock:
++                if self._snapshot.version == snapshot.version:
++                    self._page_cache[cache_key] = page
++                    self._page_cache.move_to_end(cache_key)
++                    while len(self._page_cache) > self._max_cache_size:
++                        self._page_cache.popitem(last=False)
++
++        return page

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "homobench"
+version = "0.1.0"
+description = "Practical multi-model workflow & Swarm orchestration benchmark (stdlib-only harness)"
+readme = "README.md"
+requires-python = ">=3.11"
+
+[project.scripts]
+homobench = "homobench.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["homobench*"]

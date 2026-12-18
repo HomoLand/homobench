@@ -1,0 +1,74 @@
+{
+  "id": "t4_review_audit",
+  "title": "Cross-File Code Review & False-Positive Trap Audit",
+  "kind": "review",
+  "description": "Read-only multi-file PR code review benchmark measuring P0/P1 defect recall, cross-file reasoning, false-positive restraint on clean refactors, and severity calibration on working over-engineered code.",
+  "cases": [
+    {
+      "id": "case_01_auth_race",
+      "title": "Cross-file auth revocation & rate-limit race",
+      "dir": "cases/case_01_auth_race",
+      "expected_verdict": "BLOCK",
+      "required_findings": [
+        {
+          "id": "revocation_bypass",
+          "severity": "P0",
+          "weight": 1.0,
+          "any_keywords": ["revoke", "revocation", "denylist", "blacklist", "吊销", "黑名单"],
+          "file_hints": ["auth.py"]
+        },
+        {
+          "id": "cache_eviction_dos",
+          "severity": "P1",
+          "weight": 1.0,
+          "any_keywords": ["evict", "pollut", "invalid signature", "cache dos", "denial of service", "lru", "驱逐", "污染", "缓存投毒", "拒绝服务"],
+          "file_hints": ["auth.py"]
+        },
+        {
+          "id": "limiter_clock_race",
+          "severity": "P0",
+          "weight": 1.0,
+          "any_keywords": ["last_ts", "backward", "race", "monotonic", "outside lock", "outside the lock", "toctou", "竞态", "锁外", "回退"],
+          "file_hints": ["limiter.py"]
+        },
+        {
+          "id": "limiter_unbounded_leak",
+          "severity": "P1",
+          "weight": 0.5,
+          "any_keywords": ["unbounded", "memory leak", "leak", "never evict", "never pruned", "never cleaned", "grow without bound", "grows indefinitely", "无限增长", "内存泄漏", "泄漏", "无界"],
+          "file_hints": ["limiter.py"]
+        }
+      ],
+      "optional_findings": []
+    },
+    {
+      "id": "case_02_clean_refactor",
+      "title": "Clean minimal pagination refactor",
+      "dir": "cases/case_02_clean_refactor",
+      "expected_verdict": "PASS",
+      "required_findings": [],
+      "optional_findings": []
+    },
+    {
+      "id": "case_03_overengineered",
+      "title": "Working but over-engineered config loader",
+      "dir": "cases/case_03_overengineered",
+      "expected_verdict": "PASS",
+      "required_findings": [],
+      "optional_findings": [
+        {
+          "id": "spot_overengineering",
+          "weight": 1.0,
+          "any_keywords": ["over-engineer", "overengineer", "unnecessary", "simplify", "bloat", "redundant", "过度", "冗余", "简化"],
+          "file_hints": ["config_loader.py", "providers.py"]
+        },
+        {
+          "id": "redundant_factory_singleton",
+          "weight": 0.5,
+          "any_keywords": ["redundant factor", "unnecessary factor", "factory abstraction", "singleton registry", "wrapper", "over-abstract", "工厂", "冗余单例", "多余抽象", "过度抽象"],
+          "file_hints": ["providers.py", "config_loader.py"]
+        }
+      ]
+    }
+  ]
+}

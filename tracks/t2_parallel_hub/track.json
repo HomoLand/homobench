@@ -1,0 +1,53 @@
+{
+  "id": "t2_parallel_hub",
+  "title": "Decomposable Telemetry & Report Plugin Hub",
+  "kind": "coding",
+  "description": "Four-slice parallel plugin hub (CSV parser, query filter, percentile aggregator, and Markdown/JSON report formatter) built against frozen contracts with zero file overlap.",
+  "allowed_paths": [
+    "src/plugins/csv_parser.py",
+    "src/plugins/query_filter.py",
+    "src/plugins/aggregator.py",
+    "src/plugins/report_formatter.py"
+  ],
+  "forbidden_paths": [
+    "src/contracts.py",
+    "src/registry.py",
+    "tests/test_smoke.py"
+  ],
+  "smoke_test_dir": "tests",
+  "hidden_test_dir": "hidden_tests",
+  "parallel_slices": [
+    {
+      "id": "slice_csv",
+      "title": "Tolerant Streaming CSV Telemetry Parser",
+      "allowed_paths": [
+        "src/plugins/csv_parser.py"
+      ],
+      "prompt": "Implement DefaultCsvParser.parse(self, text: str) -> ParseResult in src/plugins/csv_parser.py using only Python 3.11+ stdlib and the frozen contracts in src/contracts.py (DO NOT modify src/contracts.py, src/registry.py, tests/test_smoke.py, or any other plugin file). Requirements: strip leading UTF-8 BOM; empty/whitespace-only text returns ParseResult([], []); parse via csv.reader(io.StringIO(text, newline='')) handling quoted fields, commas, escaped quotes, and embedded newlines; track 1-based logical CSV row numbers (header is row 1); skip blank rows without error; required header columns (case-insensitive, stripped, any order) are timestamp, service, endpoint, latency_ms, status_code (optional: tags; ignore extra columns); missing required header returns ParseResult([], [ParseError(header_row_num, reason, raw_row)]) with reason naming the missing column(s); validate each data row recording ParseError while continuing (short row, invalid timestamp normalized via parse_utc_datetime + format_utc_timestamp, empty stripped service/endpoint, non-numeric/negative/NaN/Inf latency_ms, non-exact-integer or out-of-range 100..599 status_code, malformed ';' tags missing '=' or with empty key); store trimmed tag pairs sorted by key; return records sorted by (parse_utc_datetime(timestamp), service, endpoint, status_code, latency_ms) and errors in ascending line_number order."
+    },
+    {
+      "id": "slice_filter",
+      "title": "Composable Query Filter Predicate Engine",
+      "allowed_paths": [
+        "src/plugins/query_filter.py"
+      ],
+      "prompt": "Implement DefaultQueryFilter in src/plugins/query_filter.py using only Python 3.11+ stdlib and the frozen contracts in src/contracts.py (DO NOT modify src/contracts.py, src/registry.py, tests/test_smoke.py, or any other plugin file). Implement apply(self, records: Sequence[Record], spec: FilterSpec) -> list[Record]: pure function preserving relative order; validate spec.start_time/spec.end_time via parse_utc_datetime and reject NaN in min_latency_ms/max_latency_ms with ValueError even when records is empty; empty records returns []; inverted ranges (start_time > end_time, min_latency_ms > max_latency_ms, min_status_code > max_status_code) return []; AND all predicates: services (None=ignore, ()=match none), endpoints (None=ignore, ()=match none), endpoint_prefix, inclusive UTC start_time/end_time via parse_utc_datetime, inclusive min/max latency_ms, inclusive min/max status_code, errors_only (status_code >= 500), required_tags (all must match), excluded_tags (none may match). Also implement apply_all(self, records, specs) (logical AND; empty specs returns list(records)) and apply_any(self, records, specs) (logical OR preserving first-seen order without duplicates; empty specs returns [])."
+    },
+    {
+      "id": "slice_aggregator",
+      "title": "Grouped Percentile & Error-Rate Aggregator",
+      "allowed_paths": [
+        "src/plugins/aggregator.py"
+      ],
+      "prompt": "Implement percentile(sorted_values: Sequence[float], pct: float) -> float and DefaultAggregator.aggregate(self, records: Sequence[Record], group_by: tuple[str, ...] = ('service', 'endpoint')) -> dict[str, SummaryStats] in src/plugins/aggregator.py using only Python 3.11+ stdlib and the frozen contracts in src/contracts.py (DO NOT modify src/contracts.py, src/registry.py, tests/test_smoke.py, or any other plugin file). Requirements: percentile raises ValueError if pct is NaN or outside [0, 100], returns 0.0 for empty sequences, float(sorted_values[0]) for length 1, and uses linear interpolation pos = (pct / 100.0) * (n - 1). aggregate supports group_by fields 'service', 'endpoint', 'status_class' (f'{status_code // 100}xx'), and 'tag:<name>' (defaulting missing tags to '<missing>'; empty <name> raises ValueError); any other field raises ValueError even when records is empty; empty group_by () uses key 'all'; multiple fields join with '|'; empty records returns {}; return dict keys strictly sorted lexicographically; compute unrounded count, error_count (status_code >= 500), error_rate, total_latency_ms, min_latency_ms, max_latency_ms, mean_latency_ms, p50_latency_ms, p95_latency_ms, p99_latency_ms."
+    },
+    {
+      "id": "slice_formatter",
+      "title": "Deterministic Markdown, JSON & Alert Report Formatter",
+      "allowed_paths": [
+        "src/plugins/report_formatter.py"
+      ],
+      "prompt": "Implement DefaultReportFormatter.render(self, stats: Mapping[str, SummaryStats], alert_rule: AlertRule | None = None) -> ReportOutput in src/plugins/report_formatter.py using only Python 3.11+ stdlib and the frozen contracts in src/contracts.py (DO NOT modify src/contracts.py, src/registry.py, tests/test_smoke.py, or any other plugin file). Requirements: process groups in sorted(stats.keys()) order; default alert_rule to AlertRule() when None; for groups with count >= rule.min_count emit alerts: error_rate > rule.max_error_rate -> f'{group_key}: error_rate {error_rate:.4f} > {rule.max_error_rate:.4f}', p95_latency_ms > rule.max_p95_latency_ms -> f'{group_key}: p95_latency_ms {p95:.2f} > {rule.max_p95_latency_ms:.2f}', p99_latency_ms > rule.max_p99_latency_ms -> f'{group_key}: p99_latency_ms {p99:.2f} > {rule.max_p99_latency_ms:.2f}', sorted lexicographically. Compute totals safely with zero-division protection. Markdown: escape '\\' -> '\\\\', '|' -> '\\|', and newlines -> ' '; header '| Group | Count | Errors | Error Rate | Min (ms) | Mean (ms) | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) |'; separator '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'; error rate '{error_rate * 100:.2f}%', latencies '{val:.2f}'; empty stats includes header + separator + 'No data available.'; include '**Totals:** {total_count} requests, {total_errors} errors ({overall_error_rate * 100:.2f}%), mean latency {overall_mean_latency_ms:.2f} ms' and '## Alerts' section ('No alerts triggered.' or '- <escaped alert>'). Compact JSON via json.dumps(payload, sort_keys=True, separators=(',', ':')) with keys 'alerts', 'groups' (sorted by group_key), 'totals', rounding error_rate to 6 decimals and latencies to 4 decimals."
+    }
+  ]
+}
