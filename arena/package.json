@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:pages": "tsc --noEmit && vite build && node scripts/build-pages.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {
