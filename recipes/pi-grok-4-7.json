@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "pi-grok-4-7",
+  "name": "Pi Grok 4.7 High",
+  "author": "HomoBench Official",
+  "description": "Solo Grok 4.7 at high effort via Pi.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "pi", "model": "opencode-go/grok-4.7", "effort": "high" }
+  },
+  "reviewers": []
+}

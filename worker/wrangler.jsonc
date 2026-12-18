@@ -11,6 +11,12 @@
       "head_sampling_rate": 1
     }
   },
+  "routes": [
+    {
+      "pattern": "bench.homo.land",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "../arena/dist",
     "binding": "ASSETS",
@@ -20,24 +26,29 @@
     {
       "binding": "DB",
       "database_name": "homobench-arena",
-      // Replace with the real ID printed by: wrangler d1 create homobench-arena
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "f13d9e2c-de16-4a7e-b241-46725514e27f",
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [
-    {
-      "binding": "BUNDLES",
-      "bucket_name": "homobench-bundles"
-    }
-  ]
-  // Non-secret runtime vars (configure via dashboard or uncomment for deployment):
-  // "vars": {
-  //   "GITHUB_REPO": "owner/homobench",
-  //   "PUBLIC_API_BASE": "https://homobench-arena.example.workers.dev"
-  // }
+  "vars": {
+    "GITHUB_REPO": "HomoLand/homobench",
+    "PUBLIC_API_BASE": "https://bench.homo.land",
+    "STATIC_LEADERBOARD_URL": "https://raw.githubusercontent.com/HomoLand/homobench/main/arena/public/data/leaderboard.json",
+    "REQUIRE_GITHUB_AUTH": "true"
+  }
+  // Optional R2 bucket for bundles > 1.8 MB (without R2, submissions transparently
+  // store raw bundles in D1 table `submission_blobs` via migration 0003_blob_fallback.sql):
+  // "r2_buckets": [
+  //   {
+  //     "binding": "BUNDLES",
+  //     "bucket_name": "homobench-bundles"
+  //   }
+  // ]
   //
   // Required/optional Wrangler secrets (NEVER commit values here!):
+  //   wrangler secret put SESSION_SECRET
   //   wrangler secret put ADMIN_VERIFY_TOKEN
+  //   wrangler secret put GITHUB_CLIENT_ID
+  //   wrangler secret put GITHUB_CLIENT_SECRET
   //   wrangler secret put GITHUB_DISPATCH_TOKEN
 }

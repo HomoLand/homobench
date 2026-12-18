@@ -14,9 +14,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
+from .auth import api_endpoint, saved_token
 from .models import AgentCallResult, RegradeReport, Score, SubmissionBundle
 from .recipes import load_recipe, parse_recipe, recipe_fingerprint, validate_compatibility
-from .scoring import cleanliness, price_calls, score_reviews
+from .scoring import cleanliness, price_calls, score_reviews, score_turing
 from .snapshot import (apply_changes, diff, reference_changes, snapshot, track_version_hash,
                        validate_external_changeset)
 from .tracks import TRACKS_DIR, check_source, discover_tracks, expected_hidden_test_ids, hidden_tests, load_track, sandbox
@@ -25,7 +26,9 @@ MAX_UPLOAD = 2_097_152
 TRACE_NOTICE = ("Scores verified independently; wall clock, tokens, and model/harness trace are "
                 "self-declared unless trust_tier is official.")
 TRACE_FIELDS = ("phase", "harness", "model", "effort", "duration_seconds", "input_tokens",
-                "output_tokens", "thinking_tokens", "ok", "external_quota")
+                "output_tokens", "thinking_tokens", "cache_read_tokens", "reported_cost_usd", "ok", "timed_out",
+                "external_quota")
+AUTHOR_FIELDS = ("author_github_login", "author_avatar_url", "author_profile_url")
 
 
 def _now():
@@ -62,13 +65,15 @@ def _trace(data: dict) -> AgentCallResult:
     if not isinstance(data, dict):
         raise ValueError("Expected call trace")
     # Never forward agent responses, stderr or other private fields to the leaderboard.
-    call = AgentCallResult(**{k: data[k] for k in (*TRACE_FIELDS, "backend", "cache_read_tokens") if k in data})
+    call = AgentCallResult(**{k: data[k] for k in (*TRACE_FIELDS, "backend") if k in data})
     call.harness = call.harness or call.backend
     if (not all(isinstance(s, str) for s in (call.phase, call.harness, call.model, call.backend))
             or (call.effort is not None and not isinstance(call.effort, str))
-            or type(call.ok) is not bool or type(call.external_quota) is not bool):
+            or any(type(flag) is not bool for flag in (call.ok, call.timed_out, call.external_quota))):
         raise ValueError("Invalid trace fields")
     _number(call.duration_seconds)
+    if call.reported_cost_usd is not None:
+        _number(call.reported_cost_usd)
     for count in (call.input_tokens, call.output_tokens, call.thinking_tokens, call.cache_read_tokens):
         if count is not None and (type(count) is not int or count < 0):
             raise ValueError("Invalid token count")
@@ -85,7 +90,16 @@ def _fields(call, keys=TRACE_FIELDS):
     return {key: getattr(call, key) for key in keys}
 
 
-def pack_run(run_json_path, out_path, author, notes="", allow_mock_for_test=False) -> SubmissionBundle:
+def _author_fields(data):
+    fields = {key: data[key] for key in AUTHOR_FIELDS if data.get(key) is not None}
+    if any(not isinstance(v, str) or (k.endswith("_url") and v and not v.startswith("https://"))
+           for k, v in fields.items()):
+        raise ValueError("Invalid GitHub author metadata")
+    return fields
+
+
+def pack_run(run_json_path, out_path, author, notes="", allow_mock_for_test=False, *,
+             author_github_login=None, author_avatar_url=None, author_profile_url=None) -> SubmissionBundle:
     data = _read(run_json_path)
     if not author.strip():
         raise ValueError("Author is required")
@@ -99,6 +113,9 @@ def pack_run(run_json_path, out_path, author, notes="", allow_mock_for_test=Fals
                          platform=platform.system(), harness_versions={}),
         track_hashes={}, recipes={}, runs=[],
     )
+    bundle.update(_author_fields(data))
+    bundle.update(_author_fields(dict(author_github_login=author_github_login, author_avatar_url=author_avatar_url,
+                                      author_profile_url=author_profile_url)))
     tracks = discover_tracks(TRACKS_DIR)
     for row in data["runs"]:
         track_id = row["track"]
@@ -118,11 +135,17 @@ def pack_run(run_json_path, out_path, author, notes="", allow_mock_for_test=Fals
             raise ValueError(f"Recipe changed since run: {rid}")
         bundle["recipes"][rid] = recipe.to_dict()
         capable = row.get("regrade_capable") is True
-        run = dict(track_id=track_id, recipe_id=rid, recipe_fingerprint=fingerprint,
+        run = dict(track_id=track_id, track_kind=track.kind, recipe_id=rid, recipe_fingerprint=fingerprint,
                    regrade_capable=capable, claimed_score=row["score"],
-                   calls=[_fields(_trace(c), (*TRACE_FIELDS, "backend", "cache_read_tokens")) for c in row["calls"]],
+                   calls=[_fields(_trace(c), (*TRACE_FIELDS, "backend")) for c in row["calls"]],
                    workflow_violations=row.get("workflow_violations", []), merge_conflicts=row.get("merge_conflicts", []),
-                   case_responses={case["id"]: case["response"] for case in row.get("cases", [])})
+                   case_responses={})
+        responses = {case["id"]: case["response"] for case in row.get("cases", [])}
+        if track.kind == "turing":
+            run["scene_responses"] = responses
+            run["case_results"] = row["cases"]  # Worker preview; replay uses only scene_responses.
+        elif track.kind == "review":
+            run["case_responses"] = responses
         if capable and track.kind == "coding":
             template = track.root / "template"
             validate_external_changeset(row["changes"], snapshot(template), template)
@@ -143,6 +166,7 @@ def _preflight(bundle, allow_hash_mismatch):
         raise ValueError("Submission was rejected")
     if not all(isinstance(bundle.get(k), str) and bundle[k].strip() for k in ("submission_id", "created_at", "author")):
         raise ValueError("Missing submission metadata")
+    _author_fields(bundle)
     tracks = discover_tracks(TRACKS_DIR)
     recipes = {key: parse_recipe(data) for key, data in bundle["recipes"].items()}
     seen = set()
@@ -176,11 +200,13 @@ def _preflight(bundle, allow_hash_mismatch):
             template = track.root / "template"
             validate_external_changeset(row["changes"], snapshot(template), template)
         else:
-            responses = row["case_responses"]
+            turing = track.kind == "turing"
+            responses = row["scene_responses" if turing else "case_responses"]
+            expected = {case.id for case in (track.scenes if turing else track.cases)}
             if (not isinstance(responses, dict) or not all(isinstance(v, str) for v in responses.values())
-                    or responses.keys() - {case.id for case in track.cases}
+                    or responses.keys() - expected or (turing and responses.keys() != expected)
                     or row.get("changes") not in (None, {"added": {}, "modified": {}, "deleted": []})):
-                raise ValueError("Invalid review payload")
+                raise ValueError(f"Invalid {track.kind} payload")
         prepared.append((row, track, recipe, calls))
     return prepared
 
@@ -189,7 +215,9 @@ def _grade(row, track, calls):
     cases = []
     patch = ""
     lines = reference = 0
-    if track.kind == "review":
+    if track.kind == "turing":
+        score, cases = score_turing(track.scenes, row["scene_responses"])
+    elif track.kind == "review":
         score, cases = score_reviews(track.cases, row["case_responses"])
     else:
         # No git initialization or agent: only a fresh copy, the validated edits and trusted tests.
@@ -211,7 +239,7 @@ def _grade(row, track, calls):
                     f"Hidden test integrity check failed for {track.id} "
                     f"(ran={hidden.tests_run}, expected={len(expected_ids)}, discovery_errors={hidden.discovery_errors})"
                 )
-            score = Score(hidden.pass_rate, cleanliness=clean)
+            score = Score(hidden.pass_rate, cleanliness=clean, passed_tests=hidden.passed, total_tests=hidden.tests_run)
     claimed = row["claimed_score"]
     score.wall_seconds = claimed.get("wall_seconds", 0)
     price_calls(score, calls)
@@ -219,7 +247,11 @@ def _grade(row, track, calls):
         if cost is not None:
             _number(cost)
     mismatches = []
-    for key in ("pass_rate", "cleanliness", "review_f1"):
+    for key in ("passed_tests", "total_tests", "timed_out"):
+        actual = getattr(score, key)
+        if key in claimed and (type(claimed[key]) is not type(actual) or claimed[key] != actual):
+            mismatches.append(key)
+    for key in ("pass_rate", "cleanliness", "review_f1", "turing_fact_retention", "turing_anti_slop", "turing_meme_balance"):
         actual, value = getattr(score, key), claimed.get(key)
         if (actual is None) != (value is None) or (actual is not None and
                 (type(value) not in (float, int) or abs(actual - value) > 1e-4)):
@@ -236,7 +268,7 @@ def _entry(bundle, row, track, recipe, calls, result):
                 topology=recipe.topology, harnesses=sorted({c.harness for c in calls}),
                 models=sorted({c.model for c in calls}), recipe=recipe.to_dict(), submission_count=1,
                 trace_notice=TRACE_NOTICE, failed_calls=sum(not c.ok for c in calls),
-                calls=[_fields(c) for c in calls], **result)
+                calls=[_fields(c) for c in calls], **_author_fields(bundle), **result)
 
 
 def regrade_bundle(bundle_path, allow_hash_mismatch=False) -> RegradeReport:
@@ -304,14 +336,18 @@ def build_leaderboard(submission_paths, out_path):
     return payload
 
 
-def submit_bundle(bundle_path, endpoint, timeout=30):
+def submit_bundle(bundle_path, endpoint, timeout=30, token=None):
     with Path(bundle_path).open("rb") as stream:
         raw = stream.read(MAX_UPLOAD + 1)
     if len(raw) > MAX_UPLOAD:
         raise ValueError("Bundle exceeds 2 MB upload limit")
-    if not endpoint.startswith(("https://", "http://")):
-        raise ValueError("Expected an HTTP(S) API endpoint")
-    request = urllib.request.Request(endpoint.rstrip("/") + "/api/submissions", data=raw, method="POST",
+    endpoint = api_endpoint(endpoint)
+    request = urllib.request.Request(endpoint + "/api/submissions", data=raw, method="POST",
                                      headers={"Content-Type": "application/json", "Accept": "application/json"})
+    token = token or saved_token(endpoint)
+    if token:
+        if not token.isascii() or not token.isprintable() or any(c.isspace() for c in token):
+            raise ValueError("Invalid Arena token")
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.load(response)

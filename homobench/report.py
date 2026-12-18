@@ -25,8 +25,8 @@ def _table(rows: list[dict]) -> list[str]:
     for row in rows:
         groups[row["workflow"]].append(row)
     lines = [
-        "| Workflow | Pass / accuracy | Wall (s) | Shared Gemini USD-eq | External Astra calls | Estimated USD | External calls | Cleanliness | Review F1 | False block | Finding recall | Optional hit | Failed calls |",
-        "|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|",
+        "| Workflow | Pass / accuracy | Passed | Timed out | Wall (s) | Shared Gemini USD-eq | External Astra calls | Estimated USD | External calls | Cleanliness | Review F1 | False block | Finding recall | Optional hit | Failed calls |",
+        "|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|",
     ]
     ranking = []
     for workflow, runs in groups.items():
@@ -40,7 +40,12 @@ def _table(rows: list[dict]) -> list[str]:
         estimates = [s.get("estimated_total_usd") for s in scores]
         wall = sum(s["wall_seconds"] for s in scores)
         failed = sum(not c["ok"] for run in runs for c in run["calls"])
-        cells = [workflow, _format(accuracy), _format(wall, "s"),
+        counted = [s for s in scores if s.get("total_tests") is not None and s.get("passed_tests") is not None]
+        passed = (f"{sum(s['passed_tests'] for s in counted)}/{sum(s['total_tests'] for s in counted)}"
+                  if counted else "—")
+        timed_out = any(s.get("timed_out") for s in scores) or any(
+            c.get("timed_out") for run in runs for c in run["calls"])
+        cells = [workflow, _format(accuracy), passed, "Yes" if timed_out else "No", _format(wall, "s"),
                  _format(sum(costs) if None not in costs else None, "$"),
                  str(sum(s["external_astra_calls"] for s in scores)),
                  _format(sum(estimates) if None not in estimates else None, "$"),

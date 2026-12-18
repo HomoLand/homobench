@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "codex-astra-low",
+  "name": "Codex Astra Low",
+  "author": "HomoBench Official",
+  "description": "Solo Astra at low effort via Codex.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "codex", "model": "gpt-6.3-astra", "effort": "low" }
+  },
+  "reviewers": []
+}

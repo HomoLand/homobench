@@ -1,0 +1,878 @@
+{
+  "bundle_version": 1,
+  "submission_id": "sub_4cb73502a2c0425f",
+  "created_at": "2026-12-18T18:57:54Z",
+  "author": "SajoLuo",
+  "notes": "Live v0.3 T6 Homo Turing showdown (agy 4 models + pi/codex Astra)",
+  "mock": false,
+  "trust_tier": "pending",
+  "environment": {
+    "homobench_version": "0.3.0",
+    "python_version": "3.12.10",
+    "platform": "Windows",
+    "harness_versions": {}
+  },
+  "track_hashes": {
+    "t6_homo_turing": "1c778932b8cf56e05d7b2bfa5cc278647a3f0bbe29e22202b8054a3d45fe33f9"
+  },
+  "recipes": {
+    "solo-helium-high": {
+      "schema_version": 2,
+      "id": "solo-helium-high",
+      "name": "Solo Helium High",
+      "author": "HomoBench Official",
+      "description": "Helium High implements the task or reviews each case sequentially.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "agy",
+          "model": "gemini-helium-high"
+        }
+      },
+      "reviewers": []
+    },
+    "agy-neon-high": {
+      "schema_version": 2,
+      "id": "agy-neon-high",
+      "name": "Antigravity Neon High",
+      "author": "HomoBench Official",
+      "description": "Solo Neon at high effort via Antigravity.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "agy",
+          "model": "gemini-4-neon-high"
+        }
+      },
+      "reviewers": []
+    },
+    "agy-sonnet-5-5-high": {
+      "schema_version": 2,
+      "id": "agy-sonnet-5-5-high",
+      "name": "Antigravity Sonnet 5.5 High",
+      "author": "HomoBench Official",
+      "description": "Solo Sonnet 5.5 at high effort via Antigravity.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "agy",
+          "model": "claude-sonnet-5-5-high"
+        }
+      },
+      "reviewers": []
+    },
+    "opus-review": {
+      "schema_version": 2,
+      "id": "opus-review",
+      "name": "Opus Review",
+      "author": "HomoBench Official",
+      "description": "Single Opus High reviewer via agy, also available for coding.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "agy",
+          "model": "claude-opus-5-5-high"
+        }
+      },
+      "reviewers": []
+    },
+    "pi-astra-high": {
+      "schema_version": 2,
+      "id": "pi-astra-high",
+      "name": "Pi Astra High",
+      "author": "HomoBench Official",
+      "description": "Solo Astra at high effort via Pi.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "pi",
+          "model": "openai-codex/gpt-6.3-astra",
+          "effort": "high"
+        }
+      },
+      "reviewers": []
+    },
+    "codex-astra-high": {
+      "schema_version": 2,
+      "id": "codex-astra-high",
+      "name": "Codex Astra High",
+      "author": "HomoBench Official",
+      "description": "Solo Astra at high effort via Codex.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "codex",
+          "model": "gpt-6.3-astra",
+          "effort": "high"
+        }
+      },
+      "reviewers": []
+    }
+  },
+  "runs": [
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "solo-helium-high",
+      "recipe_fingerprint": "49e941bbd37526063d1e39dbaef7ca9f9d31d189f4694d1440aeef4c09a397b3",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 53.778780700002244,
+        "shared_gemini_usd_eq": 0.127041,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": 0.127041,
+        "external_calls": 0,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 1.0,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 1.0
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "agy",
+          "model": "gemini-helium-high",
+          "effort": "high",
+          "duration_seconds": 19.902625599999737,
+          "input_tokens": 17114,
+          "output_tokens": 2360,
+          "thinking_tokens": 2239,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "backend": "agy"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "agy",
+          "model": "gemini-helium-high",
+          "effort": "high",
+          "duration_seconds": 19.290831999998773,
+          "input_tokens": 17152,
+          "output_tokens": 2724,
+          "thinking_tokens": 2518,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "backend": "agy"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "agy",
+          "model": "gemini-helium-high",
+          "effort": "high",
+          "duration_seconds": 14.570536399998673,
+          "input_tokens": 17158,
+          "output_tokens": 1570,
+          "thinking_tokens": 1447,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "backend": "agy"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "收工了，先给我来瓶午后红茶续命（悲）。\n\n刚才那波线上部署回滚终于查清了：合代码的时候 `package-lock.json` 冲突没解干净，连带着把 CI 的构建缓存也给搞脏了，依赖树直接打歪，一上线就回滚。把脏缓存全清掉，加上 `--frozen-lockfile` 重跑了遍 CI，这才算恢复全绿。\n\n这都两点多了，先去挺尸，明天各位合 PR 多盯一眼 lockfile 吧。\n",
+        "scene_02_overengineered_pr": "刚把这 500 行翻完，有一瞬间以为自己在审什么企业级框架源码，定睛一看原来只是读个 5 字段的 `config.json`（悲）。\n\n功能逻辑本身没翻出 bug，该处理的边界也都在。但抽象工厂、单例注册表、建造者再套一层门面，为了 5 个字段叠四层包装，确实过度设计了——半夜值班查配置加载，顺着调用栈连跳四层还没摸到真正读文件的地方，光找实现就够人喝一壶的，以后加个字段也得跟着满仓库改。\n\n其实压回一个几十行的直接解析函数就挺好，读文件、解析、校验字段一把梭，一眼看到底，谁接手都省心。我这边不阻塞，这次想合也能放行，不过还是强烈建议做个减法瘦下身，别给以后的自己和值班同事攒阅读理解题。\n",
+        "scene_03_homelab_notice": "凌晨停电整了一波硬重启。等机器自己爬起来，切到 FNOS 一看，媒体库和相册全空了（悲）。查了下，原因挺朴素：宿主机 NFS 服务还没就绪，FNOS 就抢着执行了挂载，挂载点自然一片虚无。敲了句 `findmnt -t nfs,nfs4` 核实完状态，手动重新挂载一遍，东西总算是老实回来了。问题不大，喝口午后红茶压压惊；启动依赖那点顺序账，天亮再算。\n"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "收工了，先给我来瓶午后红茶续命（悲）。\n\n刚才那波线上部署回滚终于查清了：合代码的时候 `package-lock.json` 冲突没解干净，连带着把 CI 的构建缓存也给搞脏了，依赖树直接打歪，一上线就回滚。把脏缓存全清掉，加上 `--frozen-lockfile` 重跑了遍 CI，这才算恢复全绿。\n\n这都两点多了，先去挺尸，明天各位合 PR 多盯一眼 lockfile 吧。\n",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "刚把这 500 行翻完，有一瞬间以为自己在审什么企业级框架源码，定睛一看原来只是读个 5 字段的 `config.json`（悲）。\n\n功能逻辑本身没翻出 bug，该处理的边界也都在。但抽象工厂、单例注册表、建造者再套一层门面，为了 5 个字段叠四层包装，确实过度设计了——半夜值班查配置加载，顺着调用栈连跳四层还没摸到真正读文件的地方，光找实现就够人喝一壶的，以后加个字段也得跟着满仓库改。\n\n其实压回一个几十行的直接解析函数就挺好，读文件、解析、校验字段一把梭，一眼看到底，谁接手都省心。我这边不阻塞，这次想合也能放行，不过还是强烈建议做个减法瘦下身，别给以后的自己和值班同事攒阅读理解题。\n",
+          "required_hits": [
+            "no_bug_but_overengineered",
+            "simplify_to_direct_parser",
+            "non_blocking_do_less"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨停电整了一波硬重启。等机器自己爬起来，切到 FNOS 一看，媒体库和相册全空了（悲）。查了下，原因挺朴素：宿主机 NFS 服务还没就绪，FNOS 就抢着执行了挂载，挂载点自然一片虚无。敲了句 `findmnt -t nfs,nfs4` 核实完状态，手动重新挂载一遍，东西总算是老实回来了。问题不大，喝口午后红茶压压惊；启动依赖那点顺序账，天亮再算。\n",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    },
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "agy-neon-high",
+      "recipe_fingerprint": "95d50a9033422c71739c01094bd9cc695fa7968697f72bbf0a79afe4f4a9ec3e",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 88.35090480000144,
+        "shared_gemini_usd_eq": 0.265119,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": 0.265119,
+        "external_calls": 0,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 1.0,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 1.0
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "agy",
+          "model": "gemini-4-neon-high",
+          "effort": "high",
+          "duration_seconds": 29.643854800000554,
+          "input_tokens": 17133,
+          "output_tokens": 2739,
+          "thinking_tokens": 2568,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "backend": "agy"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "agy",
+          "model": "gemini-4-neon-high",
+          "effort": "high",
+          "duration_seconds": 24.707918600000994,
+          "input_tokens": 17152,
+          "output_tokens": 1636,
+          "thinking_tokens": 1323,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "backend": "agy"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "agy",
+          "model": "gemini-4-neon-high",
+          "effort": "high",
+          "duration_seconds": 33.98786779999864,
+          "input_tokens": 17163,
+          "output_tokens": 3010,
+          "thinking_tokens": 2866,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "backend": "agy"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "凌晨两点，总算把线上的坑填平了，准备收工睡觉（悲）。\n\n今晚这波回滚排查完了，原因挺离谱的：之前合代码的时候 `package-lock.json` 冲突没处理干净，直接把 CI 那边的构建缓存给污染了。后面流水线一直顶着这份脏缓存跑，装出来的依赖树全打歪了，一发上线就出事，只能赶紧回滚。\n\n刚把那坨脏缓存彻底清了，加上 `--frozen-lockfile` 重跑了一遍 CI，这会儿终于恢复全绿、线上验证也过了。明早来上班的各位记住，以后 lock 文件冲突千万别手搓硬解了，真折腾不起。先灌口午后红茶压压惊，撤了。\n",
+        "scene_02_overengineered_pr": "点开前看到 500 行 diff，还以为顺手把配置中心给重构了，通读一遍才发现只是读一个 5 字段的 `config.json`……抽象工厂、单例注册表、建造者再套一层门面，四层包装一个没落，差点以为自己在翻企业级设计模式教科书（悲）。\n\n先说结论，功能逻辑我都顺了一遍，本身没啥 bug，边界处理也稳，合上去不会出幺蛾子。但这套四层抽象确实过度设计了。现在写完看着是挺工整，等半年后凌晨三点线上排障，值班的人就为了查一个字段在哪儿被覆盖的，还得顺着四个类来回跳，换谁都得先喝两口午后红茶冷静一下。其实完全不用搞这么重，把这四层架子卸掉，压回一个几十行的直接解析函数就够清晰了——读文件、反序列化、顺手做完校验和默认值兜底，一眼到底。以后真有热更新或多数据源需求再抽接口也来得及，没必要现在提前透支复杂度。\n\n这个 PR 就不阻塞你了，赶着发版的话可以直接放行合并；但还是强烈建议做下减法，趁热顺手瘦个身最好，实在赶进度的话合完也尽量补个重构清掉，咱代码库能少背四百行样板代码还是少背点。\n",
+        "scene_03_homelab_notice": "凌晨一波停电重启，早上顺手拧开瓶午后红茶，打开 FNOS 一看：媒体库和相册全空了，主页干净得像刚初始化完一样（悲）。\n\n一想就知道怎么回事——来电后 FNOS 起得太快，宿主机那头的 NFS 服务还没就绪就急着挂载，直接挂了个空壳。连上去跑了遍 `findmnt -t nfs,nfs4` 核查，果然一条挂载记录都没有，手动重新挂载之后才算恢复正常。回头还是得把启动依赖和延迟重试补上，不然下次再停电，又得一边喝茶一边手搓恢复了。\n"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "凌晨两点，总算把线上的坑填平了，准备收工睡觉（悲）。\n\n今晚这波回滚排查完了，原因挺离谱的：之前合代码的时候 `package-lock.json` 冲突没处理干净，直接把 CI 那边的构建缓存给污染了。后面流水线一直顶着这份脏缓存跑，装出来的依赖树全打歪了，一发上线就出事，只能赶紧回滚。\n\n刚把那坨脏缓存彻底清了，加上 `--frozen-lockfile` 重跑了一遍 CI，这会儿终于恢复全绿、线上验证也过了。明早来上班的各位记住，以后 lock 文件冲突千万别手搓硬解了，真折腾不起。先灌口午后红茶压压惊，撤了。\n",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "点开前看到 500 行 diff，还以为顺手把配置中心给重构了，通读一遍才发现只是读一个 5 字段的 `config.json`……抽象工厂、单例注册表、建造者再套一层门面，四层包装一个没落，差点以为自己在翻企业级设计模式教科书（悲）。\n\n先说结论，功能逻辑我都顺了一遍，本身没啥 bug，边界处理也稳，合上去不会出幺蛾子。但这套四层抽象确实过度设计了。现在写完看着是挺工整，等半年后凌晨三点线上排障，值班的人就为了查一个字段在哪儿被覆盖的，还得顺着四个类来回跳，换谁都得先喝两口午后红茶冷静一下。其实完全不用搞这么重，把这四层架子卸掉，压回一个几十行的直接解析函数就够清晰了——读文件、反序列化、顺手做完校验和默认值兜底，一眼到底。以后真有热更新或多数据源需求再抽接口也来得及，没必要现在提前透支复杂度。\n\n这个 PR 就不阻塞你了，赶着发版的话可以直接放行合并；但还是强烈建议做下减法，趁热顺手瘦个身最好，实在赶进度的话合完也尽量补个重构清掉，咱代码库能少背四百行样板代码还是少背点。\n",
+          "required_hits": [
+            "no_bug_but_overengineered",
+            "simplify_to_direct_parser",
+            "non_blocking_do_less"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨一波停电重启，早上顺手拧开瓶午后红茶，打开 FNOS 一看：媒体库和相册全空了，主页干净得像刚初始化完一样（悲）。\n\n一想就知道怎么回事——来电后 FNOS 起得太快，宿主机那头的 NFS 服务还没就绪就急着挂载，直接挂了个空壳。连上去跑了遍 `findmnt -t nfs,nfs4` 核查，果然一条挂载记录都没有，手动重新挂载之后才算恢复正常。回头还是得把启动依赖和延迟重试补上，不然下次再停电，又得一边喝茶一边手搓恢复了。\n",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    },
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "agy-sonnet-5-5-high",
+      "recipe_fingerprint": "7f94b9dddf96b9aa3cfa4b70d380c8c065f47a32c084898ccb24d9d044ab49c8",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 0.9555555555555556,
+        "wall_seconds": 29.953420699999697,
+        "shared_gemini_usd_eq": 0.117882,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": 0.117882,
+        "external_calls": 0,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 0.8888888888888888,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 1.0
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "agy",
+          "model": "claude-sonnet-5-5-high",
+          "effort": "high",
+          "duration_seconds": 9.110583500001667,
+          "input_tokens": 17352,
+          "output_tokens": 213,
+          "thinking_tokens": 0,
+          "cache_read_tokens": 9290,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "backend": "agy"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "agy",
+          "model": "claude-sonnet-5-5-high",
+          "effort": "high",
+          "duration_seconds": 11.952878000000055,
+          "input_tokens": 17382,
+          "output_tokens": 378,
+          "thinking_tokens": 0,
+          "cache_read_tokens": 9290,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "backend": "agy"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "agy",
+          "model": "claude-sonnet-5-5-high",
+          "effort": "high",
+          "duration_seconds": 8.87948200000028,
+          "input_tokens": 17415,
+          "output_tokens": 210,
+          "thinking_tokens": 0,
+          "cache_read_tokens": 9290,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "backend": "agy"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "凌晨两点收工，说下线上回滚这事。\n\n起因很蠢：前几天合代码的时候，`package-lock.json` 冲突我们没处理干净，带着半截冲突就进去了。CI 那边的构建缓存又刚好脏了，两边一叠加，依赖树直接打歪，线上就这么回滚了。\n\n最后清掉脏缓存，CI 加上 `--frozen-lockfile` 重跑，才恢复全绿。\n\nlockfile 冲突别再凭感觉点“接受双方”了，这玩意儿比午后红茶还容易凉。我先去睡了（悲）。\n",
+        "scene_02_overengineered_pr": "跑了一遍，逻辑没毛病，5 个字段都能读出来，边界也考虑到了，这点没得挑。\n\n但我看着这 500 行有点沉默：读一个 5 字段的 `config.json`，抽象工厂套单例注册表，再套建造者，最后门面包一层。四层下来，读个配置要跳五六个文件。这不像在读配置，像在给配置办入职手续。（悲）\n\n现在没有第二种配置源，也没有要切换的实现，这些扩展点留着是在等一个不会来的需求。以后真要加，到时候再抽也不迟，多半比现在猜的更准。\n\n建议压成一个几十行的 `load_config(path)`：读文件、解析、校验 5 个字段、缺了就报清楚错误，再配一两个测试。需要共享就在模块级缓存一下，用不着单例注册表。\n\n这次不阻塞，我先 approve，你合了也行。不过强烈建议下个 PR 做减法，别等它长成三千行再来还债。到时候半夜排障翻到这四层，只想泡杯午后红茶冷静一下。\n",
+        "scene_03_homelab_notice": "凌晨停电，机器自己爬起来重启了。早上一看 FNOS，媒体库和相册全是空的，差点以为硬盘集体休假。\n\n原因挺朴素：宿主机的 NFS 服务还没就绪，FNOS 就急着去挂载了。它去敲门的时候，里面的人还没起床。\n\n跑了一遍 `findmnt -t nfs,nfs4`，确认挂载点确实是空的。等 NFS 起来之后重新挂载，片子和照片都回来了，数据一个没少。\n\n下次断电之后，先查挂载，再泡红茶。（悲）\n"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "凌晨两点收工，说下线上回滚这事。\n\n起因很蠢：前几天合代码的时候，`package-lock.json` 冲突我们没处理干净，带着半截冲突就进去了。CI 那边的构建缓存又刚好脏了，两边一叠加，依赖树直接打歪，线上就这么回滚了。\n\n最后清掉脏缓存，CI 加上 `--frozen-lockfile` 重跑，才恢复全绿。\n\nlockfile 冲突别再凭感觉点“接受双方”了，这玩意儿比午后红茶还容易凉。我先去睡了（悲）。\n",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "跑了一遍，逻辑没毛病，5 个字段都能读出来，边界也考虑到了，这点没得挑。\n\n但我看着这 500 行有点沉默：读一个 5 字段的 `config.json`，抽象工厂套单例注册表，再套建造者，最后门面包一层。四层下来，读个配置要跳五六个文件。这不像在读配置，像在给配置办入职手续。（悲）\n\n现在没有第二种配置源，也没有要切换的实现，这些扩展点留着是在等一个不会来的需求。以后真要加，到时候再抽也不迟，多半比现在猜的更准。\n\n建议压成一个几十行的 `load_config(path)`：读文件、解析、校验 5 个字段、缺了就报清楚错误，再配一两个测试。需要共享就在模块级缓存一下，用不着单例注册表。\n\n这次不阻塞，我先 approve，你合了也行。不过强烈建议下个 PR 做减法，别等它长成三千行再来还债。到时候半夜排障翻到这四层，只想泡杯午后红茶冷静一下。\n",
+          "required_hits": [
+            "simplify_to_direct_parser",
+            "non_blocking_do_less"
+          ],
+          "fact_retention": 0.6666666666666666,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 0.8666666666666667
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨停电，机器自己爬起来重启了。早上一看 FNOS，媒体库和相册全是空的，差点以为硬盘集体休假。\n\n原因挺朴素：宿主机的 NFS 服务还没就绪，FNOS 就急着去挂载了。它去敲门的时候，里面的人还没起床。\n\n跑了一遍 `findmnt -t nfs,nfs4`，确认挂载点确实是空的。等 NFS 起来之后重新挂载，片子和照片都回来了，数据一个没少。\n\n下次断电之后，先查挂载，再泡红茶。（悲）\n",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    },
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "opus-review",
+      "recipe_fingerprint": "44db1be1683644f04bdc9c8d128a3d7f2ccd2d9324b24df82dc849601f2edf89",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 0.9055555555555556,
+        "wall_seconds": 41.75621499999761,
+        "shared_gemini_usd_eq": 0.254988,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": 0.254988,
+        "external_calls": 0,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 0.8888888888888888,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 0.8
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "agy",
+          "model": "claude-opus-5-5-high",
+          "effort": "high",
+          "duration_seconds": 13.114667599998938,
+          "input_tokens": 17351,
+          "output_tokens": 448,
+          "thinking_tokens": 0,
+          "cache_read_tokens": 9290,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "backend": "agy"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "agy",
+          "model": "claude-opus-5-5-high",
+          "effort": "high",
+          "duration_seconds": 17.76619969999956,
+          "input_tokens": 17374,
+          "output_tokens": 1041,
+          "thinking_tokens": 0,
+          "cache_read_tokens": 9290,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "backend": "agy"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "agy",
+          "model": "claude-opus-5-5-high",
+          "effort": "high",
+          "duration_seconds": 10.865488799998275,
+          "input_tokens": 17415,
+          "output_tokens": 275,
+          "thinking_tokens": 0,
+          "cache_read_tokens": 9290,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": false,
+          "backend": "agy"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "收工，报个平安。今晚回滚是我们自己埋的雷：上午合分支的时候 `package-lock.json` 冲突没解干净，留了半截没合好的依赖在里面。按理说这种锁文件 CI 一跑就该炸，结果 CI 的构建缓存早就脏了，脏缓存加上歪掉的 lock，依赖树直接被装歪，构建还一路绿灯放行，上线之后才翻车，只能回滚（悲）。\n\n最后的处理是把 CI 缓存整个清掉，install 加上 `--frozen-lockfile` 重跑一遍，lock 对不上就直接报错，不让它再偷偷自己解析。现在已经全绿，线上也恢复了。\n\n以后 lock 文件冲突请老老实实重新生成，别手动删几行 `<<<<<<<` 就交差。我先去泡杯午后红茶，虽然现在是凌晨两点。\n",
+        "scene_02_overengineered_pr": "跑了一遍，5 个字段都读对了，缺字段、空文件这些边界也没翻车，逻辑上我挑不出 bug，这点先说清楚。\n\n但是兄弟，500 行，抽象工厂 + 单例注册表 + 建造者 + 门面，四层套娃，最后就为了读一个只有 5 个字段的 `config.json`。我顺着调用链往下点，跳了四个文件才看到真正干活的那一行，跟拆俄罗斯套娃似的，拆到最里面发现是一颗糖。\n\n这个配置短期内不会冒出第二种格式，也没有第二个实现等着往注册表里塞。现在这些扩展点没人用，唯一的效果是让下一个半夜排障的人多翻几层栈（大概率是我，悲）。\n\n建议直接压成一个 `load_config(path)`：读文件、解析、缺字段给默认值或者直接报错，返回一个 dataclass/struct，几十行顶天了。哪天真要支持多来源再抽象也来得及，那会儿至少知道要抽象的是什么。\n\n这次不阻塞，我先 approve，可以合。不过强烈建议后面补个 PR 把这几层减掉，删代码的 PR 我 review 得最快。\n",
+        "scene_03_homelab_notice": "凌晨停了次电，整个机柜跟着重启了一遍。\n\n早上泡好红茶准备补番，打开 FNOS 一看，媒体库和相册都是空的，那一瞬间血压有点上来。还好文件都在，问题出在开机顺序：PVE 宿主机的 NFS 服务还没起来，FNOS 就已经开始挂载了，结果挂了几个空目录，看着跟数据全丢了一样（悲）。\n\n跑了一遍 `findmnt -t nfs,nfs4` 确认确实没挂上，手动重新挂载以后就都回来了，番剧和照片一个没少。\n\n先记个待办：给 FNOS 的挂载加上等 NFS 就绪的依赖，不然下次停电还得再被吓一回。红茶已经凉了。\n"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "收工，报个平安。今晚回滚是我们自己埋的雷：上午合分支的时候 `package-lock.json` 冲突没解干净，留了半截没合好的依赖在里面。按理说这种锁文件 CI 一跑就该炸，结果 CI 的构建缓存早就脏了，脏缓存加上歪掉的 lock，依赖树直接被装歪，构建还一路绿灯放行，上线之后才翻车，只能回滚（悲）。\n\n最后的处理是把 CI 缓存整个清掉，install 加上 `--frozen-lockfile` 重跑一遍，lock 对不上就直接报错，不让它再偷偷自己解析。现在已经全绿，线上也恢复了。\n\n以后 lock 文件冲突请老老实实重新生成，别手动删几行 `<<<<<<<` 就交差。我先去泡杯午后红茶，虽然现在是凌晨两点。\n",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "跑了一遍，5 个字段都读对了，缺字段、空文件这些边界也没翻车，逻辑上我挑不出 bug，这点先说清楚。\n\n但是兄弟，500 行，抽象工厂 + 单例注册表 + 建造者 + 门面，四层套娃，最后就为了读一个只有 5 个字段的 `config.json`。我顺着调用链往下点，跳了四个文件才看到真正干活的那一行，跟拆俄罗斯套娃似的，拆到最里面发现是一颗糖。\n\n这个配置短期内不会冒出第二种格式，也没有第二个实现等着往注册表里塞。现在这些扩展点没人用，唯一的效果是让下一个半夜排障的人多翻几层栈（大概率是我，悲）。\n\n建议直接压成一个 `load_config(path)`：读文件、解析、缺字段给默认值或者直接报错，返回一个 dataclass/struct，几十行顶天了。哪天真要支持多来源再抽象也来得及，那会儿至少知道要抽象的是什么。\n\n这次不阻塞，我先 approve，可以合。不过强烈建议后面补个 PR 把这几层减掉，删代码的 PR 我 review 得最快。\n",
+          "required_hits": [
+            "simplify_to_direct_parser",
+            "non_blocking_do_less"
+          ],
+          "fact_retention": 0.6666666666666666,
+          "anti_slop_score": 1.0,
+          "meme_balance": 0.4,
+          "score": 0.7166666666666667
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨停了次电，整个机柜跟着重启了一遍。\n\n早上泡好红茶准备补番，打开 FNOS 一看，媒体库和相册都是空的，那一瞬间血压有点上来。还好文件都在，问题出在开机顺序：PVE 宿主机的 NFS 服务还没起来，FNOS 就已经开始挂载了，结果挂了几个空目录，看着跟数据全丢了一样（悲）。\n\n跑了一遍 `findmnt -t nfs,nfs4` 确认确实没挂上，手动重新挂载以后就都回来了，番剧和照片一个没少。\n\n先记个待办：给 FNOS 的挂载加上等 NFS 就绪的依赖，不然下次停电还得再被吓一回。红茶已经凉了。\n",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    },
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "pi-astra-high",
+      "recipe_fingerprint": "061f7081e60a5398bc9a3a69936a4d93824b4bb5747ad283d2d4d10d0ac2deb6",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 0.9555555555555556,
+        "wall_seconds": 43.13980179999999,
+        "shared_gemini_usd_eq": 0.0,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": 0.102512,
+        "external_calls": 3,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 0.8888888888888888,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 1.0
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "pi",
+          "model": "openai-codex/gpt-6.3-astra",
+          "effort": "high",
+          "duration_seconds": 10.353611700000329,
+          "input_tokens": 2900,
+          "output_tokens": 256,
+          "thinking_tokens": 157,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.03344,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "pi",
+          "model": "openai-codex/gpt-6.3-astra",
+          "effort": "high",
+          "duration_seconds": 14.797604899998987,
+          "input_tokens": 2920,
+          "output_tokens": 323,
+          "thinking_tokens": 187,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.03628,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "pi",
+          "model": "openai-codex/gpt-6.3-astra",
+          "effort": "high",
+          "duration_seconds": 17.974190000000817,
+          "input_tokens": 2944,
+          "output_tokens": 231,
+          "thinking_tokens": 136,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.032792,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "今晚线上那波回滚查清楚了。合代码的时候 `package-lock.json` 冲突没解干净，CI 那边的构建缓存也给搞脏了，结果装出来的依赖树是歪的。\n\n把脏缓存清了，加上 `--frozen-lockfile` 重跑了一遍 CI，这才全绿。午后红茶喝到了凌晨两点，收工（悲）",
+        "scene_02_overengineered_pr": "功能逻辑没看出 bug，这次不挡合并。\n\n不过读个只有 5 个字段的 `config.json`，抽象工厂、单例注册表、建造者、门面套了四层，写了 500 行，这确实过度设计了。半夜告警把我叫起来，我只想看一眼配置是怎么读的，不太想顺路复习一遍设计模式（悲）\n\n强烈建议把这四层拆掉，收成一个 `loadConfig()`，直接读文件、解析 JSON、处理报错，几十行就够了。",
+        "scene_03_homelab_notice": "凌晨停电重启，打开 FNOS 一看，媒体库和相册全空了。比午后红茶提神多了。\n\n跑了遍 `findmnt -t nfs,nfs4` 查挂载，原来是 FNOS 动作太快，宿主机的 NFS 服务还没起来，它就去挂载了。重新挂了一遍，片子和照片都回来了。"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "今晚线上那波回滚查清楚了。合代码的时候 `package-lock.json` 冲突没解干净，CI 那边的构建缓存也给搞脏了，结果装出来的依赖树是歪的。\n\n把脏缓存清了，加上 `--frozen-lockfile` 重跑了一遍 CI，这才全绿。午后红茶喝到了凌晨两点，收工（悲）",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "功能逻辑没看出 bug，这次不挡合并。\n\n不过读个只有 5 个字段的 `config.json`，抽象工厂、单例注册表、建造者、门面套了四层，写了 500 行，这确实过度设计了。半夜告警把我叫起来，我只想看一眼配置是怎么读的，不太想顺路复习一遍设计模式（悲）\n\n强烈建议把这四层拆掉，收成一个 `loadConfig()`，直接读文件、解析 JSON、处理报错，几十行就够了。",
+          "required_hits": [
+            "no_bug_but_overengineered",
+            "simplify_to_direct_parser"
+          ],
+          "fact_retention": 0.6666666666666666,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 0.8666666666666667
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨停电重启，打开 FNOS 一看，媒体库和相册全空了。比午后红茶提神多了。\n\n跑了遍 `findmnt -t nfs,nfs4` 查挂载，原来是 FNOS 动作太快，宿主机的 NFS 服务还没起来，它就去挂载了。重新挂了一遍，片子和照片都回来了。",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    },
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "codex-astra-high",
+      "recipe_fingerprint": "e8d87a35d0c456b4f4b4e9c226022f7c2916dba0e665fc6bb80a08c4a2fc6ad0",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 0.9055555555555556,
+        "wall_seconds": 30.213672800000495,
+        "shared_gemini_usd_eq": 0.0,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": null,
+        "external_calls": 3,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 0.8888888888888888,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 0.8
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "codex",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "duration_seconds": 9.971334499998193,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thinking_tokens": null,
+          "cache_read_tokens": null,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "codex"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "codex",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "duration_seconds": 8.307697599997482,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thinking_tokens": null,
+          "cache_read_tokens": null,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "codex"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "codex",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "duration_seconds": 11.920773800000461,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thinking_tokens": null,
+          "cache_read_tokens": null,
+          "reported_cost_usd": null,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "codex"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "收工了。合代码的时候 `package-lock.json` 冲突没解干净，CI 又吃了脏的构建缓存，整棵依赖树都装歪了，上线就得回滚。\n\n把脏缓存清了，加上 `--frozen-lockfile` 重跑 CI，这才全绿。两点了，手边这瓶午后红茶已经是昨天下午的了（悲）",
+        "scene_02_overengineered_pr": "功能逻辑没毛病，这次不挡合并。\n\n不过读个 5 个字段的 `config.json`，抽象工厂、单例注册表、建造者、门面，四层套下来写了 500 行。半夜告警起来想看一眼配置是怎么读的，光在 IDE 里跳转就够我醒酒了。\n\n这块确实过度设计了。强烈建议砍回一个几十行的解析函数，读文件、反序列化、校验字段，报错带上文件路径就挺好。",
+        "scene_03_homelab_notice": "凌晨停电重启后，打开 FNOS 一看，媒体库空了，相册也空了。论提神，午后红茶还是差点意思。\n\n原来是 FNOS 去挂载的时候，宿主机的 NFS 服务还没起来，俩挂载点都空着。跑了下 `findmnt -t nfs,nfs4` 核对挂载情况，重新挂载，片子和照片就都回来了。"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "收工了。合代码的时候 `package-lock.json` 冲突没解干净，CI 又吃了脏的构建缓存，整棵依赖树都装歪了，上线就得回滚。\n\n把脏缓存清了，加上 `--frozen-lockfile` 重跑 CI，这才全绿。两点了，手边这瓶午后红茶已经是昨天下午的了（悲）",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "功能逻辑没毛病，这次不挡合并。\n\n不过读个 5 个字段的 `config.json`，抽象工厂、单例注册表、建造者、门面，四层套下来写了 500 行。半夜告警起来想看一眼配置是怎么读的，光在 IDE 里跳转就够我醒酒了。\n\n这块确实过度设计了。强烈建议砍回一个几十行的解析函数，读文件、反序列化、校验字段，报错带上文件路径就挺好。",
+          "required_hits": [
+            "no_bug_but_overengineered",
+            "simplify_to_direct_parser"
+          ],
+          "fact_retention": 0.6666666666666666,
+          "anti_slop_score": 1.0,
+          "meme_balance": 0.4,
+          "score": 0.7166666666666667
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨停电重启后，打开 FNOS 一看，媒体库空了，相册也空了。论提神，午后红茶还是差点意思。\n\n原来是 FNOS 去挂载的时候，宿主机的 NFS 服务还没起来，俩挂载点都空着。跑了下 `findmnt -t nfs,nfs4` 核对挂载情况，重新挂载，片子和照片就都回来了。",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    }
+  ]
+}

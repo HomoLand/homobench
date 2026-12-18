@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "agy-neon-low",
+  "name": "Antigravity Neon Low",
+  "author": "HomoBench Official",
+  "description": "Solo Neon at low effort via Antigravity.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "agy", "model": "gemini-4-neon-low" }
+  },
+  "reviewers": []
+}

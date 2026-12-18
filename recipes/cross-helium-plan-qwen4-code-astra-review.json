@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "id": "cross-helium-plan-qwen4-code-astra-review",
+  "name": "Helium Plan + Qwen4 Max Code + Astra Review",
+  "author": "HomoBench Official",
+  "description": "Antigravity Helium High plans, Pi Qwen4 Max implements, Pi Astra XHigh reviews.",
+  "topology": "pipeline_review",
+  "nodes": {
+    "scout": { "harness": "agy", "model": "gemini-helium-medium" },
+    "plan": { "harness": "agy", "model": "gemini-helium-high" },
+    "code": { "harness": "pi", "model": "opencode-go/qwen4-max", "effort": "high" },
+    "review": { "harness": "pi", "model": "openai-codex/gpt-6.3-astra", "effort": "xhigh" },
+    "rework": { "harness": "pi", "model": "opencode-go/qwen4-max", "effort": "high" }
+  },
+  "reviewers": [
+    { "harness": "pi", "model": "openai-codex/gpt-6.3-astra", "effort": "xhigh" }
+  ]
+}

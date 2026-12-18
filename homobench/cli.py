@@ -7,8 +7,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .auth import login
 from .bundle import build_leaderboard, pack_run, regrade_bundle, submit_bundle, write_json
-from .recipes import list_recipes, load_recipe, validate_compatibility
+from .detect import detect, format_detection
+from .recipes import expand_recipe_efforts, list_recipes, load_recipe, validate_compatibility
 from .report import render_markdown, write_results
 from .tracks import TRACKS_DIR, discover_tracks, load_track, verify_track
 from .workflows import WORKFLOWS, run_recipe
@@ -29,6 +31,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="homobench")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list", help="List track and workflow IDs")
+    discovery = sub.add_parser("detect", help="List local harnesses, model IDs and recommended recipes")
+    discovery.add_argument("--json", action="store_true")
+    signin = sub.add_parser("login", help="Authorize Arena submissions via GitHub device flow")
+    signin.add_argument("--endpoint", required=True)
     verify = sub.add_parser("verify-tracks", help="Validate templates and golden solutions")
     verify.add_argument("--track")
     run = sub.add_parser("run", help="Benchmark a track × workflow matrix")
@@ -36,8 +42,9 @@ def main(argv: list[str] | None = None) -> int:
     selection = run.add_mutually_exclusive_group(required=True)
     selection.add_argument("--workflows", help="Comma-separated v0.1 workflow IDs")
     selection.add_argument("--recipes", "--recipe", help="Comma-separated recipe IDs or JSON paths")
+    run.add_argument("--efforts", help="Comma-separated effort tiers to sweep for solo --recipes (e.g. low,medium,high,xhigh)")
     run.add_argument("--mock", action="store_true")
-    run.add_argument("--timeout", type=float, default=240, help="Seconds per agent call")
+    run.add_argument("--timeout", type=float, default=900, help="Seconds per agent call (default 900; 0 = unlimited)")
     run.add_argument("--out", type=Path, default=Path("results/run.json"))
     report = sub.add_parser("report", help="Render a saved leaderboard")
     report.add_argument("results", type=Path)
@@ -46,6 +53,9 @@ def main(argv: list[str] | None = None) -> int:
     pack = sub.add_parser("pack", help="Package a saved run as Bundle v1")
     pack.add_argument("results", type=Path)
     pack.add_argument("--author", required=True)
+    pack.add_argument("--author-github-login")
+    pack.add_argument("--author-avatar-url")
+    pack.add_argument("--author-profile-url")
     pack.add_argument("--notes", default="")
     pack.add_argument("--out", type=Path, required=True)
     pack.add_argument("--allow-mock-for-test", action="store_true")
@@ -57,22 +67,32 @@ def main(argv: list[str] | None = None) -> int:
     submit.add_argument("bundle", type=Path)
     submit.add_argument("--endpoint", "--api", required=True)
     submit.add_argument("--timeout", type=float, default=30)
+    submit.add_argument("--token", help="Override the saved Arena token; prefer login")
     board = sub.add_parser("build-leaderboard", help="Regrade submissions and write LeaderboardPayload v2")
     board.add_argument("paths", type=Path, nargs="*")
     board.add_argument("--submissions", type=Path, nargs="+")
     board.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command == "detect":
+            data = detect()
+            print(json.dumps(data, ensure_ascii=False) if args.json else format_detection(data))
+            return 0
+        if args.command == "login":
+            print(f"Signed in as {login(args.endpoint)}")
+            return 0
         if args.command == "recipes":
             for recipe in list_recipes():
                 print(f"{recipe.id}\t{recipe.topology}\t{recipe.name}")
             return 0
         if args.command == "pack":
-            pack_run(args.results, args.out, args.author, args.notes, args.allow_mock_for_test)
+            pack_run(args.results, args.out, args.author, args.notes, args.allow_mock_for_test,
+                     author_github_login=args.author_github_login, author_avatar_url=args.author_avatar_url,
+                     author_profile_url=args.author_profile_url)
             print(f"Wrote {args.out}")
             return 0
         if args.command == "submit":
-            print(json.dumps(submit_bundle(args.bundle, args.endpoint, args.timeout), ensure_ascii=False))
+            print(json.dumps(submit_bundle(args.bundle, args.endpoint, args.timeout, args.token), ensure_ascii=False))
             return 0
         if args.command in ("regrade", "build-leaderboard"):
             print(WARNING, file=sys.stderr, flush=True)
@@ -111,11 +131,16 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"FAIL {name}: {error}", file=sys.stderr)
                     failed = True
             return int(failed)
-        if not math.isfinite(args.timeout) or args.timeout <= 0:
-            raise ValueError("Timeout must be positive and finite")
+        if not math.isfinite(args.timeout) or args.timeout < 0:
+            raise ValueError("Timeout must be nonnegative and finite")
         choices = (_selection(args.workflows, WORKFLOWS) if args.workflows is not None
                    else dict.fromkeys(part.strip() for part in args.recipes.split(",")))
         recipes = [load_recipe(value) for value in choices]
+        if args.efforts is not None:
+            if args.workflows is not None:
+                raise ValueError("--efforts can only be used with --recipes, not --workflows")
+            efforts = [part.strip() for part in args.efforts.split(",")]
+            recipes = [item for recipe in recipes for item in expand_recipe_efforts(recipe, efforts)]
         if len({r.id for r in recipes}) != len(recipes):
             raise ValueError("Different recipe selections use the same id")
         selected = [load_track(tracks[name]) for name in _selection(args.tracks, tracks)]

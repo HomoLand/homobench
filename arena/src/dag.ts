@@ -60,6 +60,35 @@ function buildColumns(entry: LeaderboardEntry): DagColumn[] {
   const findPhase = (prefix: string): CallTrace[] =>
     calls.filter((c) => c.phase === prefix || c.phase.startsWith(`${prefix}:`));
 
+  // Turing track DAG layout
+  if (entry.track_kind === 'turing') {
+    const sceneCalls = calls.filter((c) => c.phase.startsWith('scene:') || c.phase.startsWith('turing:'));
+    const soloSpec = nodes.code ?? nodes.review ?? reviewers[0];
+    const scorerNode: DagNodeData = {
+      id: 'score_turing',
+      label: 'Turing scorer',
+      harness: 'homobench',
+      model: 'zero-llm rubric',
+      effort: null,
+      durationSeconds: 0.01,
+      inputTokens: null,
+      outputTokens: null,
+      thinkingTokens: null,
+      ok: true,
+      externalQuota: false,
+      isMerge: true,
+      calls: [],
+    };
+    if (sceneCalls.length > 0) {
+      const sceneNodes = sceneCalls.map((c, idx) => {
+        const cleanLabel = c.phase.replace(/^(scene|turing):/, '').replaceAll('_', ' ');
+        return nodeFromSpec(`scene-${idx}`, cleanLabel, soloSpec, [c]);
+      });
+      return [{ nodes: sceneNodes }, { nodes: [scorerNode] }];
+    }
+    return [{ nodes: [nodeFromSpec('turing', 'Draft responses', soloSpec, calls)] }, { nodes: [scorerNode] }];
+  }
+
   // Review track DAG layout
   if (entry.track_kind === 'review') {
     const reviewCalls = calls.filter((c) => c.phase.startsWith('review:'));
@@ -252,7 +281,6 @@ export function renderWorkflowDag(container: HTMLElement, entry: LeaderboardEntr
     );
   });
 
-  // Edges connecting every node in column c to every node in column c+1
   const edgeSvgs: string[] = [];
   for (let c = 0; c < positionedByCol.length - 1; c++) {
     const fromCol = positionedByCol[c];
@@ -266,7 +294,7 @@ export function renderWorkflowDag(container: HTMLElement, entry: LeaderboardEntr
         const midX = (x1 + x2) / 2;
         edgeSvgs.push(
           `<path d="M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}"
-                 fill="none" stroke="#CBD5E1" stroke-width="1.5" marker-end="url(#dag-arrow)" />`,
+                 fill="none" class="dag-edge" marker-end="url(#dag-arrow)" />`,
         );
       }
     }
@@ -286,20 +314,25 @@ export function renderWorkflowDag(container: HTMLElement, entry: LeaderboardEntr
       const barRatio = node.isMerge ? 0 : Math.min(1, Math.max(0.06, node.durationSeconds / maxDuration));
       const barW = Math.round(barMaxW * barRatio);
       const isSelected = defaultSelected?.id === node.id;
-      const borderColor = !node.ok ? '#D9381E' : isSelected ? '#1D4ED8' : node.isMerge ? '#94A3B8' : '#CBD5E1';
-      const fillColor = node.isMerge ? '#F8FAFC' : '#FFFFFF';
-      const barColor = !node.ok ? '#D9381E' : node.externalQuota ? '#1D4ED8' : '#0F766E';
+      const nodeClasses = [
+        'dag-node',
+        isSelected ? 'is-selected' : '',
+        !node.ok ? 'is-failed' : '',
+        node.isMerge ? 'is-merge' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const barClass = !node.ok ? 'is-failed' : node.externalQuota ? 'is-external' : 'is-local';
       const stageText = truncateTo(node.label, maxStageChars);
       const specRaw = `${node.harness} · ${node.model}`;
       const specText = truncateTo(specRaw, maxSpecChars);
       const titleTip = `${node.label} (${node.harness}, ${node.model}${node.effort ? `, ${node.effort}` : ''}) - ${formatSeconds(node.durationSeconds)}`;
 
       return `
-        <g class="dag-node${isSelected ? ' is-selected' : ''}" tabindex="0" role="button"
+        <g class="${nodeClasses}" tabindex="0" role="button"
            data-node-id="${escapeHtml(node.id)}" aria-label="${escapeHtml(titleTip)}">
           <title>${escapeHtml(titleTip)}</title>
           <rect x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="4"
-                fill="${fillColor}" stroke="${borderColor}" stroke-width="${isSelected ? '1.8' : '1'}"
                 ${node.isMerge ? 'stroke-dasharray="4 3"' : ''} class="dag-rect" />
           <g clip-path="url(#${clipId})">
             <text x="${x + 12}" y="${y + 21}" class="dag-stage-label">${escapeHtml(stageText)}</text>
@@ -308,8 +341,8 @@ export function renderWorkflowDag(container: HTMLElement, entry: LeaderboardEntr
               node.isMerge
                 ? `<text x="${x + 12}" y="${y + 60}" class="dag-meta-label">Zero-LLM check</text>`
                 : `
-                  <rect x="${x + 12}" y="${y + 50}" width="${barMaxW}" height="5" rx="2.5" fill="#EEF1F5" />
-                  <rect x="${x + 12}" y="${y + 50}" width="${barW}" height="5" rx="2.5" fill="${barColor}" />
+                  <rect x="${x + 12}" y="${y + 50}" width="${barMaxW}" height="5" rx="2.5" class="dag-bar-track" />
+                  <rect x="${x + 12}" y="${y + 50}" width="${barW}" height="5" rx="2.5" class="dag-bar-fill ${barClass}" />
                   <text x="${x + nodeW - 12}" y="${y + 69}" text-anchor="end" class="dag-meta-label">${escapeHtml(formatSeconds(node.durationSeconds))}</text>
                   <text x="${x + 12}" y="${y + 69}" class="dag-meta-label">${node.ok ? (node.effort ? escapeHtml(node.effort) : 'ok') : 'failed'}</text>
                 `
@@ -325,7 +358,7 @@ export function renderWorkflowDag(container: HTMLElement, entry: LeaderboardEntr
            role="img" aria-label="Workflow topology diagram for ${escapeHtml(entry.recipe_name)}">
         <defs>
           <marker id="dag-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 7 4 L 0 7 z" fill="#94A3B8" />
+            <path d="M 0 1 L 7 4 L 0 7 z" class="dag-arrow-head" />
           </marker>
           ${clipDefs.join('')}
         </defs>
@@ -343,21 +376,7 @@ export function renderWorkflowDag(container: HTMLElement, entry: LeaderboardEntr
     const node = nodeMap.get(nodeId);
     if (!node) return;
     container.querySelectorAll<SVGGElement>('.dag-node').forEach((el) => {
-      const active = el.dataset.nodeId === nodeId;
-      el.classList.toggle('is-selected', active);
-      const rect = el.querySelector<SVGRectElement>('.dag-rect');
-      if (rect) {
-        rect.setAttribute('stroke', !node.ok && active ? '#D9381E' : active ? '#1D4ED8' : rect.getAttribute('stroke-dasharray') ? '#94A3B8' : '#CBD5E1');
-        rect.setAttribute('stroke-width', active ? '1.8' : '1');
-      }
-    });
-    // Reset non-selected failed borders cleanly
-    container.querySelectorAll<SVGGElement>('.dag-node').forEach((el) => {
-      const n = nodeMap.get(el.dataset.nodeId ?? '');
-      const rect = el.querySelector<SVGRectElement>('.dag-rect');
-      if (!n || !rect || el.dataset.nodeId === nodeId) return;
-      rect.setAttribute('stroke', !n.ok ? '#D9381E' : n.isMerge ? '#94A3B8' : '#CBD5E1');
-      rect.setAttribute('stroke-width', '1');
+      el.classList.toggle('is-selected', el.dataset.nodeId === nodeId);
     });
     readout.innerHTML = renderNodeReadout(node);
   };

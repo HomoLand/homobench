@@ -1,15 +1,26 @@
 /**
- * HomoBench Arena v0.2 Cloudflare Worker API.
+ * HomoBench Arena v0.3 Cloudflare Worker API.
  * Zero-dependency ES module serving:
  * - GET  /api/health
  * - GET  /api/leaderboard
  * - GET  /api/submissions/:id  (JSON wrapper, or exact raw R2 bytes with ?raw=1)
- * - POST /api/submissions
+ * - POST /api/submissions      (enforces GitHub auth when OAuth configured or REQUIRE_GITHUB_AUTH=true)
  * - POST /api/admin/verify
+ * - GET  /api/auth/github/login
+ * - GET  /api/auth/github/callback
+ * - GET  /api/auth/me
+ * - POST /api/auth/logout
+ * - POST /api/auth/device/start
+ * - POST /api/auth/device/poll
+ * - GET  /api/tea
+ * - POST /api/tea
+ * - GET  /api/turing/matchup
+ * - POST /api/turing/vote
  * - Fallback non-/api/* delegated to env.ASSETS
  */
 
 import type {
+  AuthenticatedUser,
   CallTrace,
   D1PreparedStatement,
   EntryRow,
@@ -20,16 +31,31 @@ import type {
   RecipeSpec,
   SubmissionBundleV1,
   SubmissionRow,
+  TeaOfferingRow,
   TrackInfo,
   TrackKind,
   TrustTier,
+  TuringVoteRow,
   WorkerHandler,
 } from "./types.ts";
+import {
+  decryptRevealToken,
+  encryptRevealToken,
+  handleAuthLogout,
+  handleAuthMe,
+  handleDevicePoll,
+  handleDeviceStart,
+  handleGitHubCallback,
+  handleGitHubLogin,
+  isSubmissionAuthRequired,
+  resolveAuthenticatedUser,
+} from "./auth.ts";
 import {
   DEFAULT_TRACE_NOTICE,
   MAX_BUNDLE_BYTES,
   isRecord,
   isValidSubmissionId,
+  isValidTargetKey,
   readBodyWithLimit,
   sha256Hex,
   validateAdminVerifyRequest,
@@ -58,7 +84,28 @@ const DEFAULT_TRACKS: readonly TrackInfo[] = [
     title: "Cross-File Code Review & False-Positive Trap Audit",
     kind: "review",
   },
+  {
+    id: "t5_mini_kv_engine",
+    title: "MiniKV LSM-Tree, WAL & MVCC Transactional Storage Engine",
+    kind: "coding",
+  },
+  {
+    id: "t6_homo_turing",
+    title: "说人话 / Homo 定型文拟人测试",
+    kind: "turing",
+  },
 ];
+
+const TURING_SCENE_TITLES: Readonly<Record<string, string>> = {
+  scene_01_lockfile_rant: "凌晨两点 lockfile 冲突与 CI 脏缓存吐槽",
+  scene_02_overengineered_pr: "500 行过度设计 config.json 的 PR 锐评",
+  scene_03_homelab_notice: "FNOS 停电重启 NFS 挂载恢复动态",
+};
+
+const MAX_SMALL_JSON_BYTES = 16 * 1024; // 16 KiB
+const MAX_D1_BLOB_BYTES = 1_800_000; // 1.8 MB safe margin under D1's 2 MB row cap
+const D1_BLOB_KEY_PREFIX = "d1://submission_blobs/";
+const TURING_REVEAL_TTL_SECONDS = 60 * 60; // 1 hour
 
 const CORS_HEADERS: Readonly<Record<string, string>> = {
   "Access-Control-Allow-Origin": "*",
@@ -164,13 +211,21 @@ function collectRecipeHarnessesAndModels(
   };
 }
 
-function inferTrackKind(trackId: string, explicit?: TrackKind, hasReviewSignals = false): TrackKind {
-  if (explicit === "coding" || explicit === "review") {
+function inferTrackKind(
+  trackId: string,
+  explicit?: TrackKind,
+  hasReviewSignals = false,
+  hasTuringSignals = false,
+): TrackKind {
+  if (explicit === "coding" || explicit === "review" || explicit === "turing") {
     return explicit;
   }
   const known = DEFAULT_TRACKS.find((t) => t.id === trackId);
   if (known) {
     return known.kind;
+  }
+  if (hasTuringSignals || trackId.includes("turing")) {
+    return "turing";
   }
   if (hasReviewSignals || trackId.includes("review")) {
     return "review";
@@ -182,7 +237,9 @@ function buildPendingEntries(
   bundle: SubmissionBundleV1,
   submissionId: string,
   createdAt: string,
+  authUser: AuthenticatedUser | null,
 ): LeaderboardEntry[] {
+  const author = authUser ? authUser.github_login : bundle.author;
   const entries: LeaderboardEntry[] = [];
   for (const run of bundle.runs) {
     const recipe = bundle.recipes[run.recipe_id];
@@ -194,18 +251,30 @@ function buildPendingEntries(
       harness: call.harness ?? call.backend ?? "unknown",
     }));
     const { harnesses, models } = collectRecipeHarnessesAndModels(recipe, normalizedCalls);
+    const hasTuringSignals =
+      (run.scene_responses !== undefined && Object.keys(run.scene_responses).length > 0) ||
+      (run.claimed_score.turing_fact_retention !== undefined &&
+        run.claimed_score.turing_fact_retention !== null) ||
+      (run.claimed_score.turing_anti_slop !== undefined &&
+        run.claimed_score.turing_anti_slop !== null) ||
+      (run.claimed_score.turing_meme_balance !== undefined &&
+        run.claimed_score.turing_meme_balance !== null);
     const hasReviewSignals =
-      run.claimed_score.review_f1 !== null ||
-      (run.case_results !== undefined && run.case_results.length > 0) ||
-      (run.case_responses !== undefined && Object.keys(run.case_responses).length > 0);
-    const trackKind = inferTrackKind(run.track_id, run.track_kind, hasReviewSignals);
+      !hasTuringSignals &&
+      (run.claimed_score.review_f1 !== null ||
+        (run.case_results !== undefined && run.case_results.length > 0) ||
+        (run.case_responses !== undefined && Object.keys(run.case_responses).length > 0));
+    const trackKind = inferTrackKind(run.track_id, run.track_kind, hasReviewSignals, hasTuringSignals);
     const entryId = `${submissionId}::${run.track_id}::${run.recipe_id}`;
 
     entries.push({
       entry_id: entryId,
       submission_id: submissionId,
       created_at: createdAt,
-      author: bundle.author,
+      author,
+      author_github_login: authUser?.github_login ?? null,
+      author_avatar_url: authUser?.avatar_url ?? null,
+      author_profile_url: authUser?.profile_url ?? null,
       trust_tier: "pending",
       track_id: run.track_id,
       track_kind: trackKind,
@@ -231,6 +300,12 @@ function buildPendingEntries(
 }
 
 function buildEntryInsertStatement(env: Env, entry: LeaderboardEntry): D1PreparedStatement {
+  const passedTests =
+    typeof entry.score.passed_tests === "number" ? Math.floor(entry.score.passed_tests) : null;
+  const totalTests =
+    typeof entry.score.total_tests === "number" ? Math.floor(entry.score.total_tests) : null;
+  const timedOut = entry.score.timed_out === true ? 1 : 0;
+
   return env.DB.prepare(
     `INSERT INTO entries (
       entry_id,
@@ -246,8 +321,14 @@ function buildEntryInsertStatement(env: Env, entry: LeaderboardEntry): D1Prepare
       pass_rate,
       wall_seconds,
       estimated_total_usd,
+      passed_tests,
+      total_tests,
+      timed_out,
+      author_github_login,
+      author_avatar_url,
+      author_profile_url,
       payload_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(entry_id) DO UPDATE SET
       track_id = excluded.track_id,
       track_kind = excluded.track_kind,
@@ -260,6 +341,12 @@ function buildEntryInsertStatement(env: Env, entry: LeaderboardEntry): D1Prepare
       pass_rate = excluded.pass_rate,
       wall_seconds = excluded.wall_seconds,
       estimated_total_usd = excluded.estimated_total_usd,
+      passed_tests = excluded.passed_tests,
+      total_tests = excluded.total_tests,
+      timed_out = excluded.timed_out,
+      author_github_login = excluded.author_github_login,
+      author_avatar_url = excluded.author_avatar_url,
+      author_profile_url = excluded.author_profile_url,
       payload_json = excluded.payload_json
     WHERE entries.submission_id = excluded.submission_id`,
   ).bind(
@@ -276,8 +363,18 @@ function buildEntryInsertStatement(env: Env, entry: LeaderboardEntry): D1Prepare
     entry.score.pass_rate,
     entry.score.wall_seconds,
     entry.score.estimated_total_usd,
+    passedTests,
+    totalTests,
+    timedOut,
+    entry.author_github_login ?? null,
+    entry.author_avatar_url ?? null,
+    entry.author_profile_url ?? null,
     JSON.stringify(entry),
   );
+}
+
+function isTrackKind(value: unknown): value is TrackKind {
+  return value === "coding" || value === "review" || value === "turing";
 }
 
 function isLeaderboardEntryRecord(value: unknown): value is LeaderboardEntry {
@@ -286,7 +383,7 @@ function isLeaderboardEntryRecord(value: unknown): value is LeaderboardEntry {
     typeof value.entry_id === "string" &&
     typeof value.submission_id === "string" &&
     typeof value.track_id === "string" &&
-    (value.track_kind === "coding" || value.track_kind === "review") &&
+    isTrackKind(value.track_kind) &&
     typeof value.recipe_id === "string" &&
     typeof value.recipe_fingerprint === "string" &&
     typeof value.topology === "string" &&
@@ -298,6 +395,42 @@ function isLeaderboardEntryRecord(value: unknown): value is LeaderboardEntry {
   );
 }
 
+function parseStaticLeaderboardPayload(
+  parsed: unknown,
+): { tracks: TrackInfo[]; entries: LeaderboardEntry[] } {
+  if (!isRecord(parsed)) {
+    return { tracks: [...DEFAULT_TRACKS], entries: [] };
+  }
+
+  const tracks: TrackInfo[] = [];
+  if (Array.isArray(parsed.tracks)) {
+    for (const item of parsed.tracks) {
+      if (
+        isRecord(item) &&
+        typeof item.id === "string" &&
+        typeof item.title === "string" &&
+        (item.kind === "coding" || item.kind === "review" || item.kind === "turing")
+      ) {
+        tracks.push({ id: item.id, title: item.title, kind: item.kind });
+      }
+    }
+  }
+
+  const entries: LeaderboardEntry[] = [];
+  if (Array.isArray(parsed.entries)) {
+    for (const item of parsed.entries) {
+      if (isLeaderboardEntryRecord(item)) {
+        entries.push(item);
+      }
+    }
+  }
+
+  return {
+    tracks: tracks.length > 0 ? tracks : [...DEFAULT_TRACKS],
+    entries,
+  };
+}
+
 async function fetchStaticLeaderboardBase(
   request: Request,
   env: Env,
@@ -305,69 +438,66 @@ async function fetchStaticLeaderboardBase(
   try {
     const assetUrl = new URL("/data/leaderboard.json", request.url);
     const assetRes = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method: "GET" }));
-    if (!assetRes.ok) {
-      return { tracks: [...DEFAULT_TRACKS], entries: [] };
-    }
-    const parsed: unknown = await assetRes.json();
-    if (!isRecord(parsed)) {
-      return { tracks: [...DEFAULT_TRACKS], entries: [] };
-    }
-
-    const tracks: TrackInfo[] = [];
-    if (Array.isArray(parsed.tracks)) {
-      for (const item of parsed.tracks) {
-        if (
-          isRecord(item) &&
-          typeof item.id === "string" &&
-          typeof item.title === "string" &&
-          (item.kind === "coding" || item.kind === "review")
-        ) {
-          tracks.push({ id: item.id, title: item.title, kind: item.kind });
-        }
+    if (assetRes.ok) {
+      const base = parseStaticLeaderboardPayload(await assetRes.json());
+      if (base.entries.length > 0) {
+        return base;
       }
     }
-
-    const entries: LeaderboardEntry[] = [];
-    if (Array.isArray(parsed.entries)) {
-      for (const item of parsed.entries) {
-        if (isLeaderboardEntryRecord(item)) {
-          entries.push(item);
-        }
-      }
-    }
-
-    return {
-      tracks: tracks.length > 0 ? tracks : [...DEFAULT_TRACKS],
-      entries,
-    };
   } catch (error) {
-    logEvent("error", "static_leaderboard_fetch_failed", {
+    logEvent("error", "static_leaderboard_asset_fetch_failed", {
       error: error instanceof Error ? error.message : String(error),
     });
-    return { tracks: [...DEFAULT_TRACKS], entries: [] };
   }
+
+  const remoteUrl = env.STATIC_LEADERBOARD_URL?.trim();
+  if (remoteUrl && remoteUrl.startsWith("https://")) {
+    try {
+      const init = {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "homobench-worker/0.3",
+        },
+        cf: { cacheTtl: 300, cacheEverything: true },
+      } as RequestInit;
+      const remoteRes = await fetch(remoteUrl, init);
+      if (remoteRes.ok) {
+        return parseStaticLeaderboardPayload(await remoteRes.json());
+      }
+      logEvent("error", "static_leaderboard_remote_status", {
+        status: remoteRes.status,
+      });
+    } catch (error) {
+      logEvent("error", "static_leaderboard_remote_fetch_failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  return { tracks: [...DEFAULT_TRACKS], entries: [] };
 }
 
-function handleHealth(): Response {
+function handleHealth(env: Env): Response {
   return jsonResponse({
     ok: true,
-    service: "homobench-arena",
+    service: "homobench",
+    storage_backend: env.BUNDLES ? "r2" : "d1",
+    github_oauth_configured: Boolean(env.GITHUB_CLIENT_ID && env.SESSION_SECRET),
     timestamp: new Date().toISOString(),
   });
 }
 
-async function handleGetLeaderboard(request: Request, env: Env): Promise<Response> {
-  const url = new URL(request.url);
-  const trackFilter = url.searchParams.get("track")?.trim() || null;
-  const harnessFilter = url.searchParams.get("harness")?.trim().toLowerCase() || null;
-  const topologyFilter = url.searchParams.get("topology")?.trim() || null;
-  const tierFilter = url.searchParams.get("tier")?.trim() || null;
-  const includePendingParam = url.searchParams.get("include_pending");
-  const includePending = includePendingParam === "1" || includePendingParam === "true";
-
-  const allowedTiers: TrustTier[] = includePending
-    ? ["diff-verified", "official", "pending"]
-    : ["diff-verified", "official"];
+async function loadHybridEntries(
+  request: Request,
+  env: Env,
+  options: {
+    allowedTiers: TrustTier[];
+    trackFilter?: string | null;
+    topologyFilter?: string | null;
+  },
+): Promise<{ tracksById: Map<string, TrackInfo>; merged: Map<string, LeaderboardEntry> }> {
+  const { allowedTiers, trackFilter = null, topologyFilter = null } = options;
 
   const [base, d1Result] = await Promise.all([
     fetchStaticLeaderboardBase(request, env),
@@ -385,7 +515,7 @@ async function handleGetLeaderboard(request: Request, env: Env): Promise<Respons
         binds.push(topologyFilter);
       }
 
-      const sql = `SELECT entry_id, submission_id, track_id, track_kind, recipe_id, recipe_fingerprint, topology, harnesses_json, models_json, trust_tier, pass_rate, wall_seconds, estimated_total_usd, payload_json
+      const sql = `SELECT entry_id, submission_id, track_id, track_kind, recipe_id, recipe_fingerprint, topology, harnesses_json, models_json, trust_tier, pass_rate, wall_seconds, estimated_total_usd, passed_tests, total_tests, timed_out, author_github_login, author_avatar_url, author_profile_url, payload_json
         FROM entries
         WHERE ${clauses.join(" AND ")}`;
 
@@ -401,6 +531,16 @@ async function handleGetLeaderboard(request: Request, env: Env): Promise<Respons
   for (const row of d1Result.results) {
     try {
       const parsed = JSON.parse(row.payload_json) as LeaderboardEntry;
+      const mergedScore = {
+        ...parsed.score,
+        ...(row.passed_tests !== null && row.passed_tests !== undefined
+          ? { passed_tests: row.passed_tests }
+          : {}),
+        ...(row.total_tests !== null && row.total_tests !== undefined
+          ? { total_tests: row.total_tests }
+          : {}),
+        ...(row.timed_out === 1 ? { timed_out: true } : {}),
+      };
       merged.set(row.entry_id, {
         ...parsed,
         entry_id: row.entry_id,
@@ -411,6 +551,10 @@ async function handleGetLeaderboard(request: Request, env: Env): Promise<Respons
         recipe_fingerprint: row.recipe_fingerprint,
         topology: row.topology,
         trust_tier: row.trust_tier,
+        author_github_login: row.author_github_login ?? parsed.author_github_login ?? null,
+        author_avatar_url: row.author_avatar_url ?? parsed.author_avatar_url ?? null,
+        author_profile_url: row.author_profile_url ?? parsed.author_profile_url ?? null,
+        score: mergedScore,
       });
     } catch (error) {
       logEvent("error", "entry_payload_parse_failed", {
@@ -418,17 +562,6 @@ async function handleGetLeaderboard(request: Request, env: Env): Promise<Respons
         error: error instanceof Error ? error.message : String(error),
       });
     }
-  }
-
-  // Compute submission_count per recipe_fingerprint using distinct submission_id values.
-  const submissionsByFingerprint = new Map<string, Set<string>>();
-  for (const entry of merged.values()) {
-    let subs = submissionsByFingerprint.get(entry.recipe_fingerprint);
-    if (!subs) {
-      subs = new Set<string>();
-      submissionsByFingerprint.set(entry.recipe_fingerprint, subs);
-    }
-    subs.add(entry.submission_id);
   }
 
   const tracksById = new Map<string, TrackInfo>();
@@ -443,6 +576,39 @@ async function handleGetLeaderboard(request: Request, env: Env): Promise<Respons
         kind: entry.track_kind,
       });
     }
+  }
+
+  return { tracksById, merged };
+}
+
+async function handleGetLeaderboard(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const trackFilter = url.searchParams.get("track")?.trim() || null;
+  const harnessFilter = url.searchParams.get("harness")?.trim().toLowerCase() || null;
+  const topologyFilter = url.searchParams.get("topology")?.trim() || null;
+  const tierFilter = url.searchParams.get("tier")?.trim() || null;
+  const includePendingParam = url.searchParams.get("include_pending");
+  const includePending = includePendingParam === "1" || includePendingParam === "true";
+
+  const allowedTiers: TrustTier[] = includePending
+    ? ["diff-verified", "official", "pending"]
+    : ["diff-verified", "official"];
+
+  const { tracksById, merged } = await loadHybridEntries(request, env, {
+    allowedTiers,
+    trackFilter,
+    topologyFilter,
+  });
+
+  // Compute submission_count per recipe_fingerprint using distinct submission_id values.
+  const submissionsByFingerprint = new Map<string, Set<string>>();
+  for (const entry of merged.values()) {
+    let subs = submissionsByFingerprint.get(entry.recipe_fingerprint);
+    if (!subs) {
+      subs = new Set<string>();
+      submissionsByFingerprint.set(entry.recipe_fingerprint, subs);
+    }
+    subs.add(entry.submission_id);
   }
 
   const filteredEntries: LeaderboardEntry[] = [];
@@ -463,8 +629,13 @@ async function handleGetLeaderboard(request: Request, env: Env): Promise<Respons
       continue;
     }
     const count = submissionsByFingerprint.get(entry.recipe_fingerprint)?.size ?? 1;
+    const isTuring = entry.track_kind === "turing" || entry.track_id === "t6_homo_turing";
+    const safeCases = isTuring
+      ? (entry.case_results ?? []).map((c) => ({ ...c, response: "" }))
+      : entry.case_results;
     filteredEntries.push({
       ...entry,
+      case_results: safeCases,
       submission_count: Math.max(1, count),
     });
   }
@@ -504,7 +675,7 @@ async function handleGetSubmission(
   }
 
   const row = await env.DB.prepare(
-    `SELECT id, bundle_sha256, author, trust_tier, created_at, verified_at, raw_r2_key, bundle_size_bytes
+    `SELECT id, bundle_sha256, author, author_github_login, author_avatar_url, author_profile_url, trust_tier, created_at, verified_at, raw_r2_key, bundle_size_bytes
      FROM submissions
      WHERE id = ?`,
   )
@@ -515,13 +686,39 @@ async function handleGetSubmission(
     return errorResponse(404, "Submission not found.");
   }
 
-  const object = await env.BUNDLES.get(row.raw_r2_key);
-  if (!object) {
-    logEvent("error", "r2_bundle_missing", {
-      submission_id: row.id,
-      raw_r2_key: row.raw_r2_key,
-    });
-    return errorResponse(404, "Submission bundle object not found.");
+  let rawBytes: ArrayBuffer | null = null;
+  let rawText: string | null = null;
+  if (row.raw_r2_key.startsWith(D1_BLOB_KEY_PREFIX) || !env.BUNDLES) {
+    const blobRow = await env.DB.prepare(
+      "SELECT raw_json FROM submission_blobs WHERE submission_id = ?",
+    )
+      .bind(row.id)
+      .first<{ raw_json: string }>();
+    if (!blobRow) {
+      logEvent("error", "d1_bundle_missing", {
+        submission_id: row.id,
+        raw_r2_key: row.raw_r2_key,
+      });
+      return errorResponse(404, "Submission bundle object not found.");
+    }
+    rawText = blobRow.raw_json;
+    const encoded = new TextEncoder().encode(rawText);
+    rawBytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);
+  } else {
+    const object = await env.BUNDLES.get(row.raw_r2_key);
+    if (!object) {
+      logEvent("error", "r2_bundle_missing", {
+        submission_id: row.id,
+        raw_r2_key: row.raw_r2_key,
+      });
+      return errorResponse(404, "Submission bundle object not found.");
+    }
+    const urlCheck = new URL(request.url);
+    if (urlCheck.searchParams.get("raw") === "1") {
+      rawBytes = await object.arrayBuffer();
+    } else {
+      rawText = await object.text();
+    }
   }
 
   const url = new URL(request.url);
@@ -533,8 +730,18 @@ async function handleGetSubmission(
   };
 
   if (rawMode) {
-    const rawBytes = await object.arrayBuffer();
-    return new Response(rawBytes, {
+    // Secret-free CI downloads ?raw=1 only for pending submissions; finalized raw bundles require admin auth
+    // so T6 blind-arena response texts cannot be correlated with model identities before voting.
+    if (row.trust_tier !== "pending") {
+      const adminAuth = await verifyBearerToken(
+        request.headers.get("Authorization"),
+        env.ADMIN_VERIFY_TOKEN,
+      );
+      if (adminAuth !== "ok") {
+        return errorResponse(403, "Raw bundle download is restricted after verification.");
+      }
+    }
+    return new Response(rawBytes ?? new Uint8Array(), {
       status: 200,
       headers: new Headers({
         "Content-Type": "application/json; charset=utf-8",
@@ -547,7 +754,7 @@ async function handleGetSubmission(
 
   let bundle: unknown;
   try {
-    bundle = JSON.parse(await object.text());
+    bundle = JSON.parse(rawText ?? new TextDecoder("utf-8").decode(rawBytes ?? new Uint8Array()));
   } catch (error) {
     logEvent("error", "r2_bundle_corrupt", {
       submission_id: row.id,
@@ -556,11 +763,34 @@ async function handleGetSubmission(
     return errorResponse(500, "Stored submission bundle is not valid JSON.");
   }
 
+  // Redact T6 Turing response texts on public JSON inspection so blind PK identities stay isolated.
+  if (isRecord(bundle) && Array.isArray(bundle.runs)) {
+    bundle = {
+      ...bundle,
+      runs: bundle.runs.map((run) => {
+        if (!isRecord(run)) return run;
+        if (run.track_kind === "turing" || run.track_id === "t6_homo_turing") {
+          return {
+            ...run,
+            scene_responses: {},
+            case_results: Array.isArray(run.case_results)
+              ? run.case_results.map((c) => (isRecord(c) ? { ...c, response: "" } : c))
+              : [],
+          };
+        }
+        return run;
+      }),
+    };
+  }
+
   return jsonResponse(
     {
       submission_id: row.id,
       bundle_sha256: row.bundle_sha256,
       author: row.author,
+      author_github_login: row.author_github_login,
+      author_avatar_url: row.author_avatar_url,
+      author_profile_url: row.author_profile_url,
       trust_tier: row.trust_tier,
       created_at: row.created_at,
       verified_at: row.verified_at,
@@ -628,6 +858,26 @@ async function handleCreateSubmission(
   env: Env,
   ctx: ExecutionContext,
 ): Promise<Response> {
+  const needsAuth = isSubmissionAuthRequired(env);
+  if (needsAuth && !env.SESSION_SECRET) {
+    return errorResponse(
+      503,
+      "GitHub submission auth is not configured (set SESSION_SECRET/GITHUB_CLIENT_ID or ALLOW_UNAUTHENTICATED_DEV=true for local dev).",
+    );
+  }
+  const mayHaveAuth = Boolean(
+    env.SESSION_SECRET &&
+      (request.headers.get("Authorization") ||
+        request.headers.get("Cookie")?.includes("homobench_session=")),
+  );
+  const authUser = needsAuth || mayHaveAuth ? await resolveAuthenticatedUser(request, env) : null;
+  if (needsAuth && !authUser) {
+    return errorResponse(
+      401,
+      "GitHub authentication required. Sign in on the web or run `python -m homobench login`.",
+    );
+  }
+
   const bodyResult = await readBodyWithLimit(request, MAX_BUNDLE_BYTES);
   if (!bodyResult.ok) {
     return errorResponse(bodyResult.status, bodyResult.error);
@@ -644,58 +894,86 @@ async function handleCreateSubmission(
   }
 
   const bundle = validated.value;
+  const authoritativeAuthor = authUser ? authUser.github_login : bundle.author;
   const bundleSha256 = await sha256Hex(bodyResult.bytes);
   // Always generate an immutable server-side submission ID; ignore any client-supplied value.
   const submissionId = `sub_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
-  const rawR2Key = `bundles/${submissionId}.json`;
+  const useR2 = Boolean(env.BUNDLES);
+  if (!useR2 && bodyResult.bytes.byteLength > MAX_D1_BLOB_BYTES) {
+    return errorResponse(
+      413,
+      `Bundle exceeds D1 fallback limit (${MAX_D1_BLOB_BYTES} bytes); enable R2 for larger uploads.`,
+    );
+  }
+  const rawR2Key = useR2
+    ? `bundles/${submissionId}.json`
+    : `${D1_BLOB_KEY_PREFIX}${submissionId}`;
   const createdAt = new Date().toISOString();
 
-  await env.BUNDLES.put(rawR2Key, bodyResult.bytes, {
-    httpMetadata: {
-      contentType: "application/json; charset=utf-8",
-    },
-    customMetadata: {
-      submission_id: submissionId,
-      bundle_sha256: bundleSha256,
-    },
-  });
+  if (env.BUNDLES) {
+    await env.BUNDLES.put(rawR2Key, bodyResult.bytes, {
+      httpMetadata: {
+        contentType: "application/json; charset=utf-8",
+      },
+      customMetadata: {
+        submission_id: submissionId,
+        bundle_sha256: bundleSha256,
+        ...(authUser ? { author_github_login: authUser.github_login } : {}),
+      },
+    });
+  }
 
-  const pendingEntries = buildPendingEntries(bundle, submissionId, createdAt);
+  const pendingEntries = buildPendingEntries(bundle, submissionId, createdAt, authUser);
   const statements: D1PreparedStatement[] = [
     env.DB.prepare(
       `INSERT INTO submissions (
         id,
         bundle_sha256,
         author,
+        author_github_login,
+        author_avatar_url,
+        author_profile_url,
         trust_tier,
         created_at,
         verified_at,
         raw_r2_key,
         bundle_size_bytes
-      ) VALUES (?, ?, ?, 'pending', ?, NULL, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL, ?, ?)`,
     ).bind(
       submissionId,
       bundleSha256,
-      bundle.author,
+      authoritativeAuthor,
+      authUser?.github_login ?? null,
+      authUser?.avatar_url ?? null,
+      authUser?.profile_url ?? null,
       createdAt,
       rawR2Key,
       bodyResult.bytes.byteLength,
     ),
+    ...(useR2
+      ? []
+      : [
+          env.DB.prepare(
+            `INSERT INTO submission_blobs (submission_id, raw_json, created_at) VALUES (?, ?, ?)`,
+          ).bind(submissionId, new TextDecoder("utf-8").decode(bodyResult.bytes), createdAt),
+        ]),
     ...pendingEntries.map((entry) => buildEntryInsertStatement(env, entry)),
   ];
 
   try {
     await env.DB.batch(statements);
   } catch (error) {
-    ctx.waitUntil(
-      env.BUNDLES.delete(rawR2Key).catch((cleanupError: unknown) => {
-        logEvent("error", "r2_cleanup_failed", {
-          submission_id: submissionId,
-          raw_r2_key: rawR2Key,
-          error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
-        });
-      }),
-    );
+    if (env.BUNDLES) {
+      ctx.waitUntil(
+        env.BUNDLES.delete(rawR2Key).catch((cleanupError: unknown) => {
+          logEvent("error", "r2_cleanup_failed", {
+            submission_id: submissionId,
+            raw_r2_key: rawR2Key,
+            error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+          });
+        }),
+      );
+    }
     logEvent("error", "submission_d1_insert_failed", {
       submission_id: submissionId,
       error: error instanceof Error ? error.message : String(error),
@@ -720,6 +998,10 @@ async function handleCreateSubmission(
       submission_id: submissionId,
       bundle_sha256: bundleSha256,
       trust_tier: "pending",
+      author: authoritativeAuthor,
+      author_github_login: authUser?.github_login ?? null,
+      author_avatar_url: authUser?.avatar_url ?? null,
+      author_profile_url: authUser?.profile_url ?? null,
     },
     202,
   );
@@ -754,7 +1036,7 @@ async function handleAdminVerify(request: Request, env: Env): Promise<Response> 
 
   const payload = validated.value;
   const existing = await env.DB.prepare(
-    `SELECT id, bundle_sha256, author, trust_tier, created_at, verified_at, raw_r2_key, bundle_size_bytes
+    `SELECT id, bundle_sha256, author, author_github_login, author_avatar_url, author_profile_url, trust_tier, created_at, verified_at, raw_r2_key, bundle_size_bytes
      FROM submissions
      WHERE id = ?`,
   )
@@ -787,14 +1069,20 @@ async function handleAdminVerify(request: Request, env: Env): Promise<Response> 
   const entriesToInsert: LeaderboardEntry[] =
     payload.trust_tier === "rejected"
       ? []
-      : (payload.verified_entries ?? []).map((entry) => ({
-          ...entry,
-          submission_id: existing.id,
-          entry_id: entry.entry_id || `${existing.id}::${entry.track_id}::${entry.recipe_id}`,
-          trust_tier: payload.trust_tier,
-          author: entry.author || existing.author,
-          created_at: entry.created_at || existing.created_at,
-        }));
+      : (payload.verified_entries ?? []).map((entry) => {
+          const hasVerifiedGitHub = Boolean(existing.author_github_login);
+          return {
+            ...entry,
+            submission_id: existing.id,
+            entry_id: entry.entry_id || `${existing.id}::${entry.track_id}::${entry.recipe_id}`,
+            trust_tier: payload.trust_tier,
+            author: hasVerifiedGitHub ? existing.author : entry.author || existing.author,
+            author_github_login: existing.author_github_login ?? null,
+            author_avatar_url: existing.author_avatar_url ?? null,
+            author_profile_url: existing.author_profile_url ?? null,
+            created_at: entry.created_at || existing.created_at,
+          };
+        });
 
   // Single atomic D1 batch: conditional DELETE + conditional INSERTs + CAS UPDATE.
   // If the CAS predicate is false, 0 rows are touched across every statement; if any statement fails,
@@ -808,14 +1096,23 @@ async function handleAdminVerify(request: Request, env: Env): Promise<Response> 
            WHERE id = ? AND bundle_sha256 = ? AND trust_tier = 'pending'
          )`,
     ).bind(existing.id, payload.submission_id, payload.bundle_sha256),
-    ...entriesToInsert.map((entry) =>
-      env.DB.prepare(
+    ...entriesToInsert.map((entry) => {
+      const passedTests =
+        typeof entry.score.passed_tests === "number" ? Math.floor(entry.score.passed_tests) : null;
+      const totalTests =
+        typeof entry.score.total_tests === "number" ? Math.floor(entry.score.total_tests) : null;
+      const timedOut = entry.score.timed_out === true ? 1 : 0;
+
+      return env.DB.prepare(
         `INSERT INTO entries (
           entry_id, submission_id, track_id, track_kind, recipe_id,
           recipe_fingerprint, topology, harnesses_json, models_json,
-          trust_tier, pass_rate, wall_seconds, estimated_total_usd, payload_json
+          trust_tier, pass_rate, wall_seconds, estimated_total_usd,
+          passed_tests, total_tests, timed_out,
+          author_github_login, author_avatar_url, author_profile_url,
+          payload_json
         )
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE EXISTS (
           SELECT 1 FROM submissions
           WHERE id = ? AND bundle_sha256 = ? AND trust_tier = 'pending'
@@ -834,11 +1131,17 @@ async function handleAdminVerify(request: Request, env: Env): Promise<Response> 
         entry.score.pass_rate,
         entry.score.wall_seconds,
         entry.score.estimated_total_usd,
+        passedTests,
+        totalTests,
+        timedOut,
+        entry.author_github_login ?? null,
+        entry.author_avatar_url ?? null,
+        entry.author_profile_url ?? null,
         JSON.stringify(entry),
         payload.submission_id,
         payload.bundle_sha256,
-      ),
-    ),
+      );
+    }),
     env.DB.prepare(
       `UPDATE submissions
        SET trust_tier = ?, verified_at = ?
@@ -894,6 +1197,337 @@ async function handleAdminVerify(request: Request, env: Env): Promise<Response> 
   });
 }
 
+async function readTeaCounts(env: Env, targetKey: string): Promise<{ count: number; total: number }> {
+  const [targetRow, totalRow] = await Promise.all([
+    env.DB.prepare("SELECT count FROM tea_offerings WHERE target_key = ?")
+      .bind(targetKey)
+      .first<Pick<TeaOfferingRow, "count">>(),
+    env.DB.prepare("SELECT COALESCE(SUM(count), 0) AS total FROM tea_offerings").first<{
+      total: number | null;
+    }>(),
+  ]);
+  return {
+    count: Number(targetRow?.count ?? 0),
+    total: Number(totalRow?.total ?? 0),
+  };
+}
+
+async function readAllTeaCounts(env: Env): Promise<{ counts: Record<string, number>; total: number }> {
+  const [rowsRes, totalRow] = await Promise.all([
+    env.DB.prepare(
+      "SELECT target_key, count FROM tea_offerings ORDER BY count DESC, updated_at DESC LIMIT 500",
+    ).all<Pick<TeaOfferingRow, "target_key" | "count">>(),
+    env.DB.prepare("SELECT COALESCE(SUM(count), 0) AS total FROM tea_offerings").first<{
+      total: number | null;
+    }>(),
+  ]);
+  const counts: Record<string, number> = {};
+  for (const row of rowsRes.results) {
+    counts[row.target_key] = Number(row.count ?? 0);
+  }
+  return { counts, total: Number(totalRow?.total ?? 0) };
+}
+
+async function handleGetTea(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const allParam = url.searchParams.get("all");
+  if (allParam === "1" || allParam === "true") {
+    const { counts, total } = await readAllTeaCounts(env);
+    return jsonResponse({ counts, total });
+  }
+  const rawKey = url.searchParams.get("target_key")?.trim() || "global";
+  if (!isValidTargetKey(rawKey)) {
+    return errorResponse(400, "Invalid target_key.");
+  }
+  const { count, total } = await readTeaCounts(env, rawKey);
+  return jsonResponse({ target_key: rawKey, count, total });
+}
+
+async function handlePostTea(request: Request, env: Env): Promise<Response> {
+  let targetKey = "global";
+  const bodyResult = await readBodyWithLimit(request, MAX_SMALL_JSON_BYTES);
+  if (!bodyResult.ok) {
+    return errorResponse(bodyResult.status, bodyResult.error);
+  }
+  if (bodyResult.bytes.byteLength > 0) {
+    const parsed = decodeUtf8Json(bodyResult.bytes);
+    if (!parsed.ok) {
+      return errorResponse(400, parsed.error);
+    }
+    if (!isRecord(parsed.value)) {
+      return errorResponse(400, "Request body must be a JSON object.");
+    }
+    if (parsed.value.target_key !== undefined) {
+      if (typeof parsed.value.target_key !== "string" || !isValidTargetKey(parsed.value.target_key.trim())) {
+        return errorResponse(400, "Invalid target_key.");
+      }
+      targetKey = parsed.value.target_key.trim();
+    }
+  }
+
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO tea_offerings (target_key, count, updated_at)
+     VALUES (?, 1, ?)
+     ON CONFLICT(target_key) DO UPDATE SET
+       count = count + 1,
+       updated_at = excluded.updated_at`,
+  )
+    .bind(targetKey, now)
+    .run();
+
+  const { count, total } = await readTeaCounts(env, targetKey);
+  return jsonResponse({ target_key: targetKey, count, total });
+}
+
+function getCryptoRandomIndex(length: number): number {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return (buf[0] ?? 0) % length;
+}
+
+function extractTuringSceneMap(
+  entries: LeaderboardEntry[],
+): Map<string, Array<{ entry: LeaderboardEntry; text: string }>> {
+  const byScene = new Map<string, Array<{ entry: LeaderboardEntry; text: string }>>();
+  for (const entry of entries) {
+    if (entry.track_id !== "t6_homo_turing" && entry.track_kind !== "turing") {
+      continue;
+    }
+    for (const item of entry.case_results ?? []) {
+      const sceneId = item.id?.trim();
+      const text = typeof item.response === "string" ? item.response.trim() : "";
+      if (!sceneId || !text) {
+        continue;
+      }
+      let list = byScene.get(sceneId);
+      if (!list) {
+        list = [];
+        byScene.set(sceneId, list);
+      }
+      if (!list.some((x) => x.entry.entry_id === entry.entry_id)) {
+        list.push({ entry, text });
+      }
+    }
+  }
+  return byScene;
+}
+
+function toRevealedIdentity(entry: LeaderboardEntry, sceneId?: string) {
+  const sceneCase = sceneId
+    ? (entry.case_results ?? []).find((c) => c.id === sceneId)
+    : undefined;
+  return {
+    entry_id: entry.entry_id,
+    recipe_id: entry.recipe_id,
+    recipe_name: entry.recipe_name,
+    harnesses: entry.harnesses,
+    models: entry.models,
+    author: entry.author,
+    author_github_login: entry.author_github_login ?? null,
+    author_avatar_url: entry.author_avatar_url ?? null,
+    author_profile_url: entry.author_profile_url ?? null,
+    fact_retention: sceneCase?.fact_retention ?? entry.score.turing_fact_retention ?? null,
+    anti_slop_score: sceneCase?.anti_slop_score ?? entry.score.turing_anti_slop ?? null,
+    meme_balance: sceneCase?.meme_balance ?? entry.score.turing_meme_balance ?? null,
+    overall_score: sceneCase?.score ?? entry.score.pass_rate,
+    score: entry.score,
+  };
+}
+
+async function handleGetTuringMatchup(request: Request, env: Env): Promise<Response> {
+  if (!env.SESSION_SECRET) {
+    return errorResponse(503, "Turing arena signing secret (SESSION_SECRET) is not configured.");
+  }
+
+  const url = new URL(request.url);
+  const requestedSceneId = url.searchParams.get("scene_id")?.trim() || null;
+  const { merged } = await loadHybridEntries(request, env, {
+    allowedTiers: ["diff-verified", "official"],
+  });
+
+  const sceneMap = extractTuringSceneMap(Array.from(merged.values()));
+  const eligibleScenes = Array.from(sceneMap.entries())
+    .filter(([, candidates]) => candidates.length >= 2)
+    .map(([id]) => id)
+    .sort();
+
+  if (eligibleScenes.length === 0) {
+    return errorResponse(404, "Not enough t6_homo_turing entries to form a matchup yet.");
+  }
+
+  let sceneId: string;
+  if (requestedSceneId) {
+    if (!eligibleScenes.includes(requestedSceneId)) {
+      return errorResponse(
+        404,
+        `Not enough t6_homo_turing entries for scene "${requestedSceneId}".`,
+      );
+    }
+    sceneId = requestedSceneId;
+  } else {
+    sceneId = eligibleScenes[getCryptoRandomIndex(eligibleScenes.length)]!;
+  }
+
+  const candidates = sceneMap.get(sceneId) ?? [];
+  const firstIdx = getCryptoRandomIndex(candidates.length);
+  let secondIdx = getCryptoRandomIndex(candidates.length - 1);
+  if (secondIdx >= firstIdx) {
+    secondIdx += 1;
+  }
+
+  const left = candidates[firstIdx]!;
+  const right = candidates[secondIdx]!;
+  const matchupId = `tm_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+  const exp = Math.floor(Date.now() / 1000) + TURING_REVEAL_TTL_SECONDS;
+
+  const revealToken = await encryptRevealToken(
+    {
+      matchup_id: matchupId,
+      scene_id: sceneId,
+      left_entry_id: left.entry.entry_id,
+      right_entry_id: right.entry.entry_id,
+      exp,
+    },
+    env.SESSION_SECRET,
+  );
+
+  return jsonResponse({
+    matchup_id: matchupId,
+    scene_id: sceneId,
+    scene_title: TURING_SCENE_TITLES[sceneId] ?? sceneId,
+    available_scenes: eligibleScenes.map((id) => ({
+      id,
+      title: TURING_SCENE_TITLES[id] ?? id,
+    })),
+    left: { slot: "A", text: left.text },
+    right: { slot: "B", text: right.text },
+    reveal_token: revealToken,
+  });
+}
+
+async function handlePostTuringVote(request: Request, env: Env): Promise<Response> {
+  if (!env.SESSION_SECRET) {
+    return errorResponse(503, "Turing arena signing secret (SESSION_SECRET) is not configured.");
+  }
+
+  const bodyResult = await readBodyWithLimit(request, MAX_SMALL_JSON_BYTES);
+  if (!bodyResult.ok) {
+    return errorResponse(bodyResult.status, bodyResult.error);
+  }
+  const parsed = decodeUtf8Json(bodyResult.bytes);
+  if (!parsed.ok) {
+    return errorResponse(400, parsed.error);
+  }
+  if (!isRecord(parsed.value)) {
+    return errorResponse(400, "Request body must be a JSON object.");
+  }
+  const revealToken = parsed.value.reveal_token;
+  const choice = parsed.value.choice;
+  if (typeof revealToken !== "string" || revealToken.trim().length === 0) {
+    return errorResponse(400, "reveal_token is required.");
+  }
+  if (choice !== "A" && choice !== "B") {
+    return errorResponse(400, 'choice must be "A" or "B".');
+  }
+
+  const revealPayload = await decryptRevealToken(revealToken.trim(), env.SESSION_SECRET);
+  if (!revealPayload) {
+    return errorResponse(400, "Invalid, tampered, or expired reveal_token.");
+  }
+
+  const { merged } = await loadHybridEntries(request, env, {
+    allowedTiers: ["diff-verified", "official"],
+  });
+  const leftEntry = merged.get(revealPayload.left_entry_id);
+  const rightEntry = merged.get(revealPayload.right_entry_id);
+  if (!leftEntry || !rightEntry) {
+    return errorResponse(404, "One or both matchup entries are no longer available.");
+  }
+
+  const winnerEntryId = choice === "A" ? leftEntry.entry_id : rightEntry.entry_id;
+  const authUser = await resolveAuthenticatedUser(request, env);
+  const voterSource = authUser
+    ? `gh:${authUser.github_id}`
+    : `anon:${request.headers.get("CF-Connecting-IP") ?? "unknown"}:${request.headers.get("User-Agent") ?? "unknown"}`;
+  const voterKey = (await sha256Hex(new TextEncoder().encode(voterSource))).slice(0, 24);
+  const createdAt = new Date().toISOString();
+
+  const insertResult = await env.DB.prepare(
+    `INSERT OR IGNORE INTO turing_votes (
+      id, scene_id, left_entry_id, right_entry_id, winner_entry_id, voter_key, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      revealPayload.matchup_id,
+      revealPayload.scene_id,
+      leftEntry.entry_id,
+      rightEntry.entry_id,
+      winnerEntryId,
+      voterKey,
+      createdAt,
+    )
+    .run();
+
+  if ((insertResult.meta.changes ?? 0) !== 1) {
+    return errorResponse(409, "A vote has already been recorded for this matchup.");
+  }
+
+  const votesResult = await env.DB.prepare(
+    `SELECT left_entry_id, right_entry_id, winner_entry_id
+     FROM turing_votes
+     WHERE scene_id = ?`,
+  )
+    .bind(revealPayload.scene_id)
+    .all<Pick<TuringVoteRow, "left_entry_id" | "right_entry_id" | "winner_entry_id">>();
+
+  const tally = new Map<string, { wins: number; appearances: number }>();
+  for (const vote of votesResult.results) {
+    for (const entryId of [vote.left_entry_id, vote.right_entry_id]) {
+      let row = tally.get(entryId);
+      if (!row) {
+        row = { wins: 0, appearances: 0 };
+        tally.set(entryId, row);
+      }
+      row.appearances += 1;
+      if (vote.winner_entry_id === entryId) {
+        row.wins += 1;
+      }
+    }
+  }
+
+  const entryStats = Array.from(tally.entries())
+    .map(([entryId, counts]) => ({
+      entry_id: entryId,
+      wins: counts.wins,
+      appearances: counts.appearances,
+      win_rate: counts.appearances > 0 ? Number((counts.wins / counts.appearances).toFixed(4)) : 0,
+    }))
+    .sort((a, b) => b.wins - a.wins || b.win_rate - a.win_rate);
+
+  const leftWins = tally.get(leftEntry.entry_id)?.wins ?? 0;
+  const rightWins = tally.get(rightEntry.entry_id)?.wins ?? 0;
+
+  return jsonResponse({
+    matchup_id: revealPayload.matchup_id,
+    scene_id: revealPayload.scene_id,
+    choice,
+    winner_entry_id: winnerEntryId,
+    revealed: {
+      A: toRevealedIdentity(leftEntry, revealPayload.scene_id),
+      B: toRevealedIdentity(rightEntry, revealPayload.scene_id),
+    },
+    stats: {
+      scene_id: revealPayload.scene_id,
+      total_votes: votesResult.results.length,
+      left_votes: leftWins,
+      right_votes: rightWins,
+      winner_entry_id: winnerEntryId,
+      entries: entryStats,
+    },
+  });
+}
+
 const handler: WorkerHandler = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -912,7 +1546,73 @@ const handler: WorkerHandler = {
         if (request.method !== "GET") {
           return errorResponse(405, "Method not allowed.");
         }
-        return handleHealth();
+        return handleHealth(env);
+      }
+
+      if (pathname === "/api/auth/github/login") {
+        if (request.method !== "GET") {
+          return errorResponse(405, "Method not allowed.");
+        }
+        return await handleGitHubLogin(request, env);
+      }
+
+      if (pathname === "/api/auth/github/callback") {
+        if (request.method !== "GET") {
+          return errorResponse(405, "Method not allowed.");
+        }
+        return await handleGitHubCallback(request, env);
+      }
+
+      if (pathname === "/api/auth/me") {
+        if (request.method !== "GET") {
+          return errorResponse(405, "Method not allowed.");
+        }
+        return await handleAuthMe(request, env);
+      }
+
+      if (pathname === "/api/auth/logout") {
+        if (request.method !== "POST") {
+          return errorResponse(405, "Method not allowed.");
+        }
+        return handleAuthLogout(request);
+      }
+
+      if (pathname === "/api/auth/device/start") {
+        if (request.method !== "POST") {
+          return errorResponse(405, "Method not allowed.");
+        }
+        return await handleDeviceStart(env);
+      }
+
+      if (pathname === "/api/auth/device/poll") {
+        if (request.method !== "POST") {
+          return errorResponse(405, "Method not allowed.");
+        }
+        return await handleDevicePoll(request, env);
+      }
+
+      if (pathname === "/api/tea") {
+        if (request.method === "GET") {
+          return await handleGetTea(request, env);
+        }
+        if (request.method === "POST") {
+          return await handlePostTea(request, env);
+        }
+        return errorResponse(405, "Method not allowed.");
+      }
+
+      if (pathname === "/api/turing/matchup") {
+        if (request.method !== "GET") {
+          return errorResponse(405, "Method not allowed.");
+        }
+        return await handleGetTuringMatchup(request, env);
+      }
+
+      if (pathname === "/api/turing/vote") {
+        if (request.method !== "POST") {
+          return errorResponse(405, "Method not allowed.");
+        }
+        return await handlePostTuringVote(request, env);
       }
 
       if (pathname === "/api/leaderboard") {

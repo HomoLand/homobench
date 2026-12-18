@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "codex-astra-high",
+  "name": "Codex Astra High",
+  "author": "HomoBench Official",
+  "description": "Solo Astra at high effort via Codex.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "codex", "model": "gpt-6.3-astra", "effort": "high" }
+  },
+  "reviewers": []
+}

@@ -2,36 +2,67 @@ import './styles.css';
 import { renderParetoChart } from './charts.ts';
 import { renderWorkflowDag } from './dag.ts';
 import {
+  computeEngineeringTitle,
+  EFFORT_ORDER,
   escapeHtml,
+  fetchAllTea,
+  fetchAuthMe,
+  fetchTuringMatchup,
+  formatEffortLabel,
   formatNumber,
+  formatPassDisplay,
   formatPct,
   formatSeconds,
   formatTimestamp,
   formatTopology,
   formatUsd,
+  getAuthorProfile,
+  getEntryEffort,
+  getPassedTotal,
+  isTimedOut,
   loadLeaderboard,
+  logoutAuth,
+  offerTea,
+  safeExternalUrl,
+  safeGitHubProfileUrl,
   shortHash,
   shortTrackCode,
   shortTrackLabel,
   submitBundleFile,
+  submitTuringVote,
   trustLabel,
   trustScopeText,
+  TURING_SCENES,
+  UNIVERSAL_RUNNER_PROMPT,
 } from './data.ts';
 import type {
+  AuthStatus,
   LeaderboardEntry,
   LeaderboardPayload,
   SortColumn,
+  ThemeMode,
   TrustTier,
+  TuringMatchup,
+  TuringRevealInfo,
+  TuringVoteResponse,
   XAxisMetric,
   YAxisMetric,
 } from './types.ts';
 
+const THEME_STORAGE_KEY = 'homobench-theme';
+
 interface AppState {
   payload: LeaderboardPayload | null;
   mode: 'api' | 'static';
+  theme: ThemeMode;
+  teaCounts: Record<string, number>;
+  teaOfferedKeys: Set<string>;
+  teaBusyKeys: Set<string>;
+  auth: AuthStatus;
   trackFilter: string;
   harnessFilter: string;
   topologyFilter: string;
+  effortFilter: string;
   tierFilter: string;
   searchQuery: string;
   includePending: boolean;
@@ -42,6 +73,12 @@ interface AppState {
   selectedEntryId: string | null;
   openDrawer: 'none' | 'recipe' | 'submit';
   frontierIds: Set<string>;
+  turingSceneId: string;
+  turingDemoEnabled: boolean;
+  turingMatchup: TuringMatchup | null;
+  turingVote: TuringVoteResponse | null;
+  turingLoading: boolean;
+  turingError: string | null;
 }
 
 const TRUST_ORDER: Record<TrustTier, number> = {
@@ -51,12 +88,53 @@ const TRUST_ORDER: Record<TrustTier, number> = {
   rejected: 3,
 };
 
+const DEFAULT_TRACK_LIST = [
+  { id: 't1_state_machine', title: 'Ledger & Hold Settlement', kind: 'coding' as const },
+  { id: 't2_parallel_hub', title: 'Telemetry & Report Plugin Hub', kind: 'coding' as const },
+  { id: 't3_repo_debug', title: 'Multi-Subsystem Debug', kind: 'coding' as const },
+  { id: 't4_review_audit', title: 'Cross-File Code Review', kind: 'review' as const },
+  { id: 't5_mini_kv_engine', title: 'LSM + WAL + MVCC KV Engine', kind: 'coding' as const },
+  { id: 't6_homo_turing', title: '说人话 / Homo 定型文拟人测试', kind: 'turing' as const },
+];
+
+function readInitialTheme(): ThemeMode {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'vhs' || saved === 'tea') return saved;
+  } catch {
+    // Ignore storage errors.
+  }
+  const attr = document.documentElement.getAttribute('data-theme');
+  return attr === 'vhs' ? 'vhs' : 'tea';
+}
+
+function applyTheme(next: ThemeMode): void {
+  state.theme = next;
+  document.documentElement.setAttribute('data-theme', next);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, next);
+  } catch {
+    // Ignore storage errors.
+  }
+  document.querySelectorAll<HTMLButtonElement>('#theme-toggle button').forEach((btn) => {
+    const active = btn.dataset.themeBtn === next;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
 const state: AppState = {
   payload: null,
   mode: 'static',
+  theme: readInitialTheme(),
+  teaCounts: {},
+  teaOfferedKeys: new Set(),
+  teaBusyKeys: new Set(),
+  auth: { authenticated: false, user: null, oauth_configured: false, mode: 'static' },
   trackFilter: 'all',
   harnessFilter: 'all',
   topologyFilter: 'all',
+  effortFilter: 'all',
   tierFilter: 'all',
   searchQuery: '',
   includePending: false,
@@ -67,23 +145,89 @@ const state: AppState = {
   selectedEntryId: null,
   openDrawer: 'none',
   frontierIds: new Set(),
+  turingSceneId: TURING_SCENES[0].id,
+  turingDemoEnabled: false,
+  turingMatchup: null,
+  turingVote: null,
+  turingLoading: false,
+  turingError: null,
 };
 
 const appRoot = document.querySelector<HTMLDivElement>('#app')!;
 
+function renderEmblemSvg(): string {
+  return `<svg class="brand-emblem" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+    <rect x="1.5" y="1.5" width="25" height="25" rx="4" fill="var(--accent)" />
+    <rect x="5" y="5" width="18" height="18" rx="2" fill="none" stroke="var(--on-accent)" stroke-opacity="0.42" stroke-width="1" />
+    <path d="M8.5 8v12M19.5 8v12M8.5 14h11" stroke="var(--on-accent)" stroke-width="2.4" stroke-linecap="square" />
+    <circle cx="14" cy="14" r="2.2" fill="var(--on-accent)" />
+  </svg>`;
+}
+
+function renderAuthorChip(entry: LeaderboardEntry, stopRowPropagation = false): string {
+  const profile = getAuthorProfile(entry);
+  const avatarHtml = profile.avatarUrl
+    ? `<img class="author-avatar" src="${escapeHtml(profile.avatarUrl)}" alt="" width="17" height="17" loading="lazy" />`
+    : `<span class="author-monogram" aria-hidden="true">${escapeHtml(profile.initials)}</span>`;
+  const stopAttr = stopRowPropagation ? ' data-stop-row="1"' : '';
+  if (profile.profileUrl) {
+    return `<a class="author-inline" href="${escapeHtml(profile.profileUrl)}" target="_blank" rel="noopener noreferrer"${stopAttr} title="GitHub profile: ${escapeHtml(profile.login)}">${avatarHtml}<span>${escapeHtml(profile.login)}</span></a>`;
+  }
+  return `<span class="author-inline">${avatarHtml}<span>${escapeHtml(profile.login)}</span></span>`;
+}
+
+function getEntryTeaCount(entryId: string): number {
+  return state.teaCounts[entryId] ?? 0;
+}
+
+async function handleOfferEntryTea(entryId: string): Promise<void> {
+  if (state.teaBusyKeys.has(entryId)) return;
+  state.teaBusyKeys.add(entryId);
+  updateTeaButtonsForEntry(entryId);
+  try {
+    const res = await offerTea(entryId, state.mode);
+    state.teaCounts[entryId] = res.count;
+    state.teaOfferedKeys.add(entryId);
+  } finally {
+    state.teaBusyKeys.delete(entryId);
+    updateTeaButtonsForEntry(entryId);
+  }
+}
+
+function updateTeaButtonsForEntry(entryId: string): void {
+  const count = getEntryTeaCount(entryId);
+  const busy = state.teaBusyKeys.has(entryId);
+  const offered = state.teaOfferedKeys.has(entryId);
+  document.querySelectorAll<HTMLButtonElement>('button[data-tea-key]').forEach((btn) => {
+    if (btn.dataset.teaKey !== entryId) return;
+    btn.disabled = busy;
+    btn.classList.toggle('is-offered', offered);
+    const countEl = btn.querySelector<HTMLElement>('.tea-count');
+    if (countEl) countEl.textContent = String(count);
+  });
+}
+
 function renderShell(): void {
   appRoot.innerHTML = `
+    <div class="vhs-scanlines" aria-hidden="true"></div>
     <header class="masthead" id="masthead">
       <div class="masthead-inner">
         <div class="brand-group">
-          <a href="#top" class="brand-mark" aria-label="HomoBench Arena home">
-            <span class="brand-square" aria-hidden="true"></span>
-            HomoBench Arena
+          <a href="#top" class="brand-mark" aria-label="HomoBench home">
+            ${renderEmblemSvg()}
+            <span>HomoBench</span>
           </a>
-          <span class="brand-subtitle">Multi-harness workflow benchmark</span>
+          <a href="https://homo.land" target="_blank" rel="noopener noreferrer" class="brand-homoland">homo.land ↗</a>
         </div>
         <div class="masthead-actions">
-          <span class="source-caption" id="source-caption">Loading snapshot...</span>
+          <span class="source-caption" id="source-caption">Loading...</span>
+          <div class="theme-toggle" id="theme-toggle" role="group" aria-label="Theme mode">
+            <button type="button" class="theme-toggle-btn${state.theme === 'tea' ? ' is-active' : ''}"
+                    data-theme-btn="tea" aria-pressed="${state.theme === 'tea'}">午后红茶</button>
+            <button type="button" class="theme-toggle-btn${state.theme === 'vhs' ? ' is-active' : ''}"
+                    data-theme-btn="vhs" aria-pressed="${state.theme === 'vhs'}">夜间红茶</button>
+          </div>
+          <div class="auth-slot" id="auth-slot"></div>
           <button type="button" class="btn-primary" id="open-submit-btn">Submit run</button>
         </div>
       </div>
@@ -99,6 +243,9 @@ function renderShell(): void {
           <select class="control-select" id="topology-select" aria-label="Filter by topology">
             <option value="all">All topologies</option>
           </select>
+          <select class="control-select" id="effort-select" aria-label="Filter by reasoning effort">
+            <option value="all">All efforts</option>
+          </select>
           <select class="control-select" id="tier-select" aria-label="Filter by trust tier">
             <option value="all">All trust tiers</option>
             <option value="official">Official</option>
@@ -107,7 +254,7 @@ function renderShell(): void {
             <option value="rejected">Rejected</option>
           </select>
           <input type="search" class="control-search" id="search-input"
-                 placeholder="Search recipes, models, authors" aria-label="Search leaderboard" />
+                 placeholder="Search recipes, models..." aria-label="Search leaderboard" />
           <label class="pending-toggle" id="pending-toggle-wrap" hidden>
             <input type="checkbox" id="pending-toggle" />
             Include pending
@@ -116,6 +263,19 @@ function renderShell(): void {
       </section>
 
       <div class="summary-strip" id="summary-strip"></div>
+
+      <section class="panel" id="turing-pk-panel" aria-labelledby="turing-heading" hidden>
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <h2 class="panel-title" id="turing-heading">T6 匿名盲测 PK</h2>
+            <p class="panel-caption">
+              下方榜单按确定性规则（事实保留、去八股、玩梗分寸）打分；这里随机抽两条 T6 回答盲评，投票后才揭晓模型与配方。
+            </p>
+          </div>
+          <div class="segmented" role="tablist" aria-label="Turing scenes" id="turing-scene-tabs"></div>
+        </div>
+        <div id="turing-stage"></div>
+      </section>
 
       <section class="panel" aria-labelledby="pareto-heading">
         <div class="panel-header">
@@ -143,8 +303,10 @@ function renderShell(): void {
           <div class="legend-row">
             <span class="legend-item"><span class="legend-dot is-frontier"></span>Pareto optimal</span>
             <span class="legend-item"><span class="legend-dot is-other"></span>Other runs</span>
+            <span class="legend-item"><span class="legend-dot is-timeout"></span>Timeout partial</span>
             <span class="legend-item"><span class="legend-dot is-selected"></span>Selected</span>
             <span class="legend-item"><span class="legend-dash"></span>Frontier curve</span>
+            <span class="legend-item" id="legend-effort-ladder" hidden><span class="legend-effort-line"></span>Effort ladder</span>
           </div>
           <span class="cost-footnote" id="cost-footnote" hidden></span>
         </div>
@@ -155,7 +317,7 @@ function renderShell(): void {
           <div class="panel-heading-group">
             <h2 class="panel-title" id="table-heading">Leaderboard</h2>
             <p class="panel-caption" id="table-caption">
-              Click column headers to sort. Click a row to open the recipe inspector.
+              Click column headers to sort. Click a row to inspect its recipe, or offer tea (☕) to your favorite run.
             </p>
           </div>
           <span class="source-caption tabular" id="table-count"></span>
@@ -170,7 +332,7 @@ function renderShell(): void {
     </main>
 
     <footer class="site-footer">
-      <span>HomoBench Arena v0.2: zero-LLM deterministic re-grading for multi-harness recipes.</span>
+      <span>HomoBench v0.3 · <a href="https://homo.land" target="_blank" rel="noopener noreferrer">homo.land</a> · zero-LLM deterministic grading.</span>
       <span id="footer-meta"></span>
     </footer>
 
@@ -190,6 +352,13 @@ function renderShell(): void {
     { passive: true },
   );
 
+  document.querySelectorAll<HTMLButtonElement>('#theme-toggle button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.themeBtn === 'vhs' ? 'vhs' : 'tea';
+      applyTheme(next);
+    });
+  });
+
   document.getElementById('open-submit-btn')!.addEventListener('click', openSubmitDrawer);
   document.getElementById('drawer-backdrop')!.addEventListener('click', closeDrawer);
   document.addEventListener('keydown', (ev) => {
@@ -202,6 +371,10 @@ function renderShell(): void {
   });
   document.getElementById('topology-select')!.addEventListener('change', (ev) => {
     state.topologyFilter = (ev.target as HTMLSelectElement).value;
+    renderAll();
+  });
+  document.getElementById('effort-select')!.addEventListener('change', (ev) => {
+    state.effortFilter = (ev.target as HTMLSelectElement).value;
     renderAll();
   });
   document.getElementById('tier-select')!.addEventListener('change', (ev) => {
@@ -230,14 +403,67 @@ function renderShell(): void {
       renderAll();
     });
   });
+
+  renderAuthSlot();
+  renderTuringSceneTabs();
+}
+
+function renderAuthSlot(): void {
+  const slot = document.getElementById('auth-slot');
+  if (!slot) return;
+  const auth = state.auth;
+  if (auth.authenticated && auth.user) {
+    const avatar = safeExternalUrl(auth.user.avatar_url);
+    const profileUrl =
+      safeExternalUrl(auth.user.profile_url) ??
+      `https://github.com/${encodeURIComponent(auth.user.github_login)}`;
+    slot.innerHTML = `
+      <span class="auth-user-chip">
+        ${avatar ? `<img class="auth-avatar" src="${escapeHtml(avatar)}" alt="" width="22" height="22" />` : ''}
+        <a class="auth-login-link" href="${escapeHtml(profileUrl)}" target="_blank" rel="noopener noreferrer">@${escapeHtml(auth.user.github_login)}</a>
+        <button type="button" class="auth-logout-btn" id="auth-logout-btn">Sign out</button>
+      </span>
+    `;
+    document.getElementById('auth-logout-btn')!.addEventListener('click', async () => {
+      await logoutAuth();
+      state.auth = await fetchAuthMe();
+      renderAuthSlot();
+    });
+    return;
+  }
+
+  if (auth.mode === 'api' && auth.oauth_configured) {
+    slot.innerHTML = `<a class="auth-link" href="/api/auth/github/login">Sign in with GitHub</a>`;
+    return;
+  }
+
+  // In static mode or when OAuth is not configured on local API, still show a clean non-broken action.
+  slot.innerHTML = `<button type="button" class="auth-link" id="auth-static-btn">Sign in with GitHub</button>`;
+  document.getElementById('auth-static-btn')!.addEventListener('click', openSubmitDrawer);
+}
+
+function getMergedTracks(): Array<{ id: string; title: string; kind: 'coding' | 'review' | 'turing' }> {
+  const byId = new Map<string, { id: string; title: string; kind: 'coding' | 'review' | 'turing' }>();
+  for (const t of state.payload?.tracks ?? []) {
+    byId.set(t.id, t);
+  }
+  for (const t of DEFAULT_TRACK_LIST) {
+    if (!byId.has(t.id)) {
+      byId.set(t.id, t);
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => a.id.localeCompare(b.id));
 }
 
 function populateFilterOptions(payload: LeaderboardPayload): void {
   const harnessSet = new Set<string>();
   const topologySet = new Set<string>();
+  const effortSet = new Set<string>();
   for (const e of payload.entries) {
     e.harnesses.forEach((h) => harnessSet.add(h));
     topologySet.add(e.topology);
+    const effort = getEntryEffort(e);
+    if (effort) effortSet.add(effort);
   }
 
   const harnessSelect = document.getElementById('harness-select') as HTMLSelectElement;
@@ -261,11 +487,30 @@ function populateFilterOptions(payload: LeaderboardPayload): void {
   ].join('');
   topoSelect.value = topologySet.has(prevTopo) ? prevTopo : 'all';
   state.topologyFilter = topoSelect.value;
+
+  const effortSelect = document.getElementById('effort-select') as HTMLSelectElement;
+  const prevEffort = state.effortFilter;
+  const orderedEfforts: string[] = [];
+  for (const eff of EFFORT_ORDER) {
+    if (effortSet.has(eff)) orderedEfforts.push(eff);
+  }
+  if (effortSet.has('mixed')) orderedEfforts.push('mixed');
+  for (const eff of Array.from(effortSet).sort()) {
+    if (!orderedEfforts.includes(eff)) orderedEfforts.push(eff);
+  }
+  effortSelect.innerHTML = [
+    '<option value="all">All efforts</option>',
+    ...orderedEfforts.map(
+      (eff) => `<option value="${escapeHtml(eff)}">${escapeHtml(formatEffortLabel(eff))}</option>`,
+    ),
+  ].join('');
+  effortSelect.value = effortSet.has(prevEffort) ? prevEffort : 'all';
+  state.effortFilter = effortSelect.value;
 }
 
 function renderTrackTabs(): void {
   const container = document.getElementById('track-tabs')!;
-  const tracks = state.payload?.tracks ?? [];
+  const tracks = getMergedTracks();
   const items = [
     { id: 'all', label: 'All tracks' },
     ...tracks.map((t) => ({ id: t.id, label: shortTrackLabel(t.id) })),
@@ -284,7 +529,7 @@ function renderTrackTabs(): void {
     btn.addEventListener('click', () => {
       const nextTrack = btn.dataset.track ?? 'all';
       state.trackFilter = nextTrack;
-      const trackMeta = state.payload?.tracks.find((t) => t.id === nextTrack);
+      const trackMeta = tracks.find((t) => t.id === nextTrack);
       if (trackMeta?.kind !== 'review' && state.yAxis === 'review_f1') {
         state.yAxis = 'pass_rate';
       } else if (trackMeta?.kind === 'review') {
@@ -300,19 +545,30 @@ function getFilteredEntries(): LeaderboardEntry[] {
   const q = state.searchQuery.trim().toLowerCase();
 
   return entries.filter((entry) => {
+    const effort = getEntryEffort(entry);
     if (state.trackFilter !== 'all' && entry.track_id !== state.trackFilter) return false;
     if (state.harnessFilter !== 'all' && !entry.harnesses.includes(state.harnessFilter)) return false;
     if (state.topologyFilter !== 'all' && entry.topology !== state.topologyFilter) return false;
+    if (state.effortFilter !== 'all' && effort !== state.effortFilter) return false;
     if (state.tierFilter !== 'all' && entry.trust_tier !== state.tierFilter) return false;
     if (q) {
+      const nodeEfforts = Object.values(entry.recipe?.nodes ?? {})
+        .map((n) => n?.effort ?? '')
+        .filter(Boolean);
+      const callEfforts = (entry.calls ?? []).map((c) => c.effort ?? '').filter(Boolean);
       const haystack = [
         entry.recipe_name,
         entry.recipe_id,
         entry.author,
+        entry.author_github_login ?? '',
         entry.topology,
         entry.track_id,
         entry.harnesses.join(' '),
         entry.models.join(' '),
+        effort ?? '',
+        formatEffortLabel(effort),
+        nodeEfforts.join(' '),
+        callEfforts.join(' '),
       ]
         .join(' ')
         .toLowerCase();
@@ -344,6 +600,8 @@ function getSortValue(entry: LeaderboardEntry, col: SortColumn): string | number
       return entry.score.review_f1;
     case 'trust_tier':
       return TRUST_ORDER[entry.trust_tier] ?? 9;
+    case 'tea':
+      return getEntryTeaCount(entry.entry_id);
     case 'rank':
     default:
       return entry.score.pass_rate;
@@ -356,7 +614,7 @@ function sortEntries(entries: LeaderboardEntry[]): LeaderboardEntry[] {
     const va = getSortValue(a, state.sortCol);
     const vb = getSortValue(b, state.sortCol);
     if (va === null && vb === null) return a.score.wall_seconds - b.score.wall_seconds;
-    if (va === null) return 1; // Nulls always sort last
+    if (va === null) return 1;
     if (vb === null) return -1;
     if (typeof va === 'string' && typeof vb === 'string') {
       const cmp = va.localeCompare(vb);
@@ -365,7 +623,6 @@ function sortEntries(entries: LeaderboardEntry[]): LeaderboardEntry[] {
       const cmp = (va as number) - (vb as number);
       if (Math.abs(cmp) > 1e-9) return cmp * dir;
     }
-    // Tie-breakers: higher pass rate, then faster wall clock
     if (Math.abs(b.score.pass_rate - a.score.pass_rate) > 1e-9) {
       return b.score.pass_rate - a.score.pass_rate;
     }
@@ -373,11 +630,24 @@ function sortEntries(entries: LeaderboardEntry[]): LeaderboardEntry[] {
   });
 }
 
+function computeLowestCostByTrack(entries: LeaderboardEntry[]): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const e of entries) {
+    if (e.score.pass_rate < 0.9 || e.score.estimated_total_usd === null) continue;
+    const prev = map.get(e.track_id);
+    if (prev === undefined || e.score.estimated_total_usd < prev) {
+      map.set(e.track_id, e.score.estimated_total_usd);
+    }
+  }
+  return map;
+}
+
 function hasActiveFilters(): boolean {
   return (
     state.trackFilter !== 'all' ||
     state.harnessFilter !== 'all' ||
     state.topologyFilter !== 'all' ||
+    state.effortFilter !== 'all' ||
     state.tierFilter !== 'all' ||
     state.searchQuery.trim() !== ''
   );
@@ -395,13 +665,14 @@ function renderTable(entries: LeaderboardEntry[]): void {
     { key: 'recipe_name', label: 'Recipe & author' },
     { key: 'topology', label: 'Topology' },
     { key: 'harnesses', label: 'Harnesses / models' },
-    { key: 'pass_rate', label: 'Pass / accuracy', align: 'right' },
+    { key: 'pass_rate', label: 'Pass / score', align: 'right' },
     { key: 'wall_seconds', label: 'Wall (s)', align: 'right' },
-    { key: 'shared_gemini_usd_eq', label: 'Shared Gemini USD', align: 'right' },
+    { key: 'shared_gemini_usd_eq', label: 'Shared USD', align: 'right' },
     { key: 'estimated_total_usd', label: 'Total USD', align: 'right' },
-    { key: 'cleanliness', label: 'Cleanliness', align: 'right' },
-    { key: 'review_f1', label: 'Review F1 / Recall', align: 'right' },
+    { key: 'cleanliness', label: 'Clean', align: 'right' },
+    { key: 'review_f1', label: 'F1 / Recall', align: 'right' },
     { key: 'trust_tier', label: 'Trust' },
+    { key: 'tea', label: '奉茶', align: 'right' },
   ];
 
   thead.innerHTML = `<tr>${columns
@@ -440,18 +711,32 @@ function renderTable(entries: LeaderboardEntry[]): void {
   });
 
   if (entries.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="${columns.length}" class="table-empty">No runs match the current filters.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${columns.length}" class="table-empty">No runs recorded for this filter yet.</td></tr>`;
     return;
   }
 
+  const lowestCostByTrack = computeLowestCostByTrack(state.payload?.entries ?? entries);
   const showTrack = state.trackFilter === 'all';
   tbody.innerHTML = entries
     .map((entry, idx) => {
       const isSelected = state.selectedEntryId === entry.entry_id;
       const isFrontier = state.frontierIds.has(entry.entry_id);
-      const trackMeta = showTrack ? ` · ${shortTrackCode(entry.track_id)}` : '';
-      const countMeta = entry.submission_count > 1 ? ` · ${entry.submission_count} submissions` : '';
-      const failMeta = entry.failed_calls > 0 ? ` · ${entry.failed_calls} failed call` : '';
+      const timedOut = isTimedOut(entry);
+      const engTitle = computeEngineeringTitle(entry, isFrontier, lowestCostByTrack);
+      const trackMeta = showTrack ? `<span>· ${escapeHtml(shortTrackCode(entry.track_id))}</span>` : '';
+      const countMeta =
+        entry.submission_count > 1 ? `<span>· ${entry.submission_count} subs</span>` : '';
+      const failMeta =
+        entry.failed_calls > 0
+          ? `<span class="cell-fail">· ${entry.failed_calls} failed</span>`
+          : '';
+      const engTitleHtml = engTitle
+        ? `<span class="eng-title tone-${engTitle.tone}">· ${escapeHtml(engTitle.label)}</span>`
+        : '';
+      const effort = getEntryEffort(entry);
+      const effortHtml = effort
+        ? `<span class="model-cell-effort"> · ${escapeHtml(effort)}</span>`
+        : '';
       const reviewCell =
         entry.score.review_f1 !== null
           ? `${formatPct(entry.score.review_f1)} / ${formatPct(entry.score.finding_recall)}`
@@ -461,23 +746,47 @@ function renderTable(entries: LeaderboardEntry[]): void {
         <td class="rank-cell">${idx + 1}${isFrontier ? '<span class="rank-frontier-dot" title="Pareto optimal"></span>' : ''}</td>
         <td>
           <span class="recipe-cell-name">${escapeHtml(entry.recipe_name)}</span>
-          <span class="recipe-cell-meta">${escapeHtml(entry.author)}${escapeHtml(trackMeta)}${escapeHtml(countMeta)}${entry.failed_calls > 0 ? `<span class="cell-fail">${escapeHtml(failMeta)}</span>` : ''}</span>
+          <span class="recipe-cell-meta">${renderAuthorChip(entry, true)}${trackMeta}${engTitleHtml}${countMeta}${failMeta}</span>
         </td>
         <td>${escapeHtml(formatTopology(entry.topology))}</td>
         <td>
-          <span class="model-cell-harness">${escapeHtml(entry.harnesses.join(' + '))}</span>
+          <span class="model-cell-harness">${escapeHtml(entry.harnesses.join(' + '))}${effortHtml}</span>
           <span class="model-cell-names">${escapeHtml(entry.models.join(', '))}</span>
         </td>
-        <td class="align-right">${formatPct(entry.score.pass_rate)}</td>
+        <td class="align-right">
+          <span class="pass-cell-main">${escapeHtml(formatPassDisplay(entry))}</span>
+          ${timedOut ? '<span class="pass-timeout-note">(timeout)</span>' : ''}
+        </td>
         <td class="align-right">${entry.score.wall_seconds.toFixed(2)}</td>
         <td class="align-right${entry.score.shared_gemini_usd_eq === null ? ' cell-muted' : ''}">${formatUsd(entry.score.shared_gemini_usd_eq)}</td>
         <td class="align-right${entry.score.estimated_total_usd === null ? ' cell-muted' : ''}">${formatUsd(entry.score.estimated_total_usd)}</td>
         <td class="align-right${entry.score.cleanliness === null ? ' cell-muted' : ''}">${formatPct(entry.score.cleanliness)}</td>
         <td class="align-right${entry.score.review_f1 === null ? ' cell-muted' : ''}">${reviewCell}</td>
         <td><span class="trust-pill tier-${escapeHtml(entry.trust_tier)}">${escapeHtml(trustLabel(entry.trust_tier))}</span></td>
+        <td class="align-right tea-cell">
+          <button type="button" class="row-tea-btn${state.teaOfferedKeys.has(entry.entry_id) ? ' is-offered' : ''}"
+                  data-tea-key="${escapeHtml(entry.entry_id)}"
+                  ${state.teaBusyKeys.has(entry.entry_id) ? 'disabled' : ''}
+                  title="给这条木毛记录奉一杯红茶">
+            <span aria-hidden="true">☕</span>
+            <span class="tea-count tabular">${getEntryTeaCount(entry.entry_id)}</span>
+          </button>
+        </td>
       </tr>`;
     })
     .join('');
+
+  tbody.querySelectorAll<HTMLAnchorElement>('a[data-stop-row]').forEach((link) => {
+    link.addEventListener('click', (ev) => ev.stopPropagation());
+  });
+
+  tbody.querySelectorAll<HTMLButtonElement>('button[data-tea-key]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const key = btn.dataset.teaKey;
+      if (key) void handleOfferEntryTea(key);
+    });
+  });
 
   const byId = new Map(entries.map((e) => [e.entry_id, e]));
   tbody.querySelectorAll<HTMLTableRowElement>('tr[data-entry-id]').forEach((row) => {
@@ -509,9 +818,21 @@ function renderAll(): void {
   const footerMeta = document.getElementById('footer-meta')!;
   footerMeta.textContent = `Updated ${formatTimestamp(state.payload.generated_at)} · schema v${state.payload.schema_version}`;
 
-  const activeTrack = state.payload.tracks.find((t) => t.id === state.trackFilter);
+  const tracks = getMergedTracks();
+  const activeTrack = tracks.find((t) => t.id === state.trackFilter);
   const yAxisToggle = document.getElementById('yaxis-toggle')!;
   yAxisToggle.hidden = activeTrack?.kind !== 'review';
+
+  const isTuringTrack = state.trackFilter === 't6_homo_turing' || activeTrack?.kind === 'turing';
+  const turingPanel = document.getElementById('turing-pk-panel')!;
+  turingPanel.hidden = !isTuringTrack;
+  if (isTuringTrack) {
+    if (!state.turingMatchup && !state.turingLoading) {
+      void loadTuringRound();
+    } else {
+      renderTuringStage();
+    }
+  }
 
   document.querySelectorAll<HTMLButtonElement>('#xaxis-toggle button').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.xaxis === state.xAxis);
@@ -533,6 +854,11 @@ function renderAll(): void {
   );
   state.frontierIds = chartResult.frontierIds;
 
+  const effortLegend = document.getElementById('legend-effort-ladder');
+  if (effortLegend) {
+    effortLegend.hidden = chartResult.effortFamilyCount === 0;
+  }
+
   const paretoCaption = document.getElementById('pareto-caption')!;
   if (state.trackFilter === 'all') {
     paretoCaption.textContent =
@@ -545,7 +871,11 @@ function renderAll(): void {
   if (state.xAxis === 'estimated_total_usd' && chartResult.excludedNullCostCount > 0) {
     footnote.hidden = false;
     const n = chartResult.excludedNullCostCount;
-    footnote.textContent = `${n} ${n === 1 ? 'run' : 'runs'} omitted from cost frontier: token counts or pricing unreported (never plotted as $0).`;
+    footnote.textContent = `${n} ${n === 1 ? 'run' : 'runs'} omitted from cost frontier: token counts unreported (never plotted as $0).`;
+  } else if (chartResult.timedOutCount > 0) {
+    footnote.hidden = false;
+    const n = chartResult.timedOutCount;
+    footnote.textContent = `${n} ${n === 1 ? 'run' : 'runs'} timed out with partial credit preserved (shown as open rings).`;
   } else {
     footnote.hidden = true;
     footnote.textContent = '';
@@ -568,11 +898,13 @@ function renderAll(): void {
       state.trackFilter = 'all';
       state.harnessFilter = 'all';
       state.topologyFilter = 'all';
+      state.effortFilter = 'all';
       state.tierFilter = 'all';
       state.searchQuery = '';
       state.yAxis = 'pass_rate';
       (document.getElementById('harness-select') as HTMLSelectElement).value = 'all';
       (document.getElementById('topology-select') as HTMLSelectElement).value = 'all';
+      (document.getElementById('effort-select') as HTMLSelectElement).value = 'all';
       (document.getElementById('tier-select') as HTMLSelectElement).value = 'all';
       (document.getElementById('search-input') as HTMLInputElement).value = '';
       renderAll();
@@ -581,6 +913,198 @@ function renderAll(): void {
 
   const sorted = sortEntries(filtered);
   renderTable(sorted);
+}
+
+/* Turing Blind PK Arena */
+function renderTuringSceneTabs(): void {
+  const container = document.getElementById('turing-scene-tabs');
+  if (!container) return;
+  container.innerHTML = TURING_SCENES.map(
+    (s) => `
+      <button type="button" role="tab"
+              aria-selected="${state.turingSceneId === s.id ? 'true' : 'false'}"
+              class="segmented-item${state.turingSceneId === s.id ? ' is-active' : ''}"
+              data-scene="${escapeHtml(s.id)}">${escapeHtml(s.label)}</button>`,
+  ).join('');
+
+  container.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextScene = btn.dataset.scene ?? TURING_SCENES[0].id;
+      if (nextScene === state.turingSceneId) return;
+      state.turingSceneId = nextScene;
+      renderTuringSceneTabs();
+      void loadTuringRound();
+    });
+  });
+}
+
+async function loadTuringRound(): Promise<void> {
+  state.turingLoading = true;
+  state.turingVote = null;
+  state.turingError = null;
+  renderTuringStage();
+  try {
+    const entries = state.payload?.entries ?? [];
+    const matchup = await fetchTuringMatchup(state.turingSceneId, entries, state.turingDemoEnabled);
+    state.turingMatchup = matchup;
+  } catch (err) {
+    state.turingError = err instanceof Error ? err.message : 'Unable to load matchup.';
+    state.turingMatchup = null;
+  } finally {
+    state.turingLoading = false;
+    renderTuringStage();
+  }
+}
+
+function renderTuringReveal(info: TuringRevealInfo): string {
+  const ghLogin = (info.author_github_login || info.author || '').replace(/^@/, '');
+  const profileUrl =
+    safeGitHubProfileUrl(info.author_profile_url) ??
+    (ghLogin && /^[a-zA-Z0-9-]+$/.test(ghLogin) ? `https://github.com/${encodeURIComponent(ghLogin)}` : null);
+  const authorHtml = profileUrl
+    ? `<a href="${escapeHtml(profileUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(info.author)}</a>`
+    : escapeHtml(info.author);
+
+  const scoreParts: string[] = [];
+  if (info.fact_retention !== null && info.fact_retention !== undefined) {
+    scoreParts.push(`<span>Fact <strong>${formatPct(info.fact_retention, 0)}</strong></span>`);
+  }
+  if (info.anti_slop_score !== null && info.anti_slop_score !== undefined) {
+    scoreParts.push(`<span>Anti-Slop <strong>${formatPct(info.anti_slop_score, 0)}</strong></span>`);
+  }
+  if (info.meme_balance !== null && info.meme_balance !== undefined) {
+    scoreParts.push(`<span>Meme <strong>${formatPct(info.meme_balance, 0)}</strong></span>`);
+  }
+  if (info.overall_score !== null && info.overall_score !== undefined) {
+    scoreParts.push(`<span>Total <strong>${formatPct(info.overall_score, 0)}</strong></span>`);
+  }
+
+  return `
+    <div class="turing-reveal-block">
+      <div class="turing-reveal-name">${escapeHtml(info.recipe_name)}</div>
+      <div class="turing-reveal-spec">${escapeHtml(info.harnesses.join(' + '))} / ${escapeHtml(info.models.join(', '))}</div>
+      <div class="cell-muted">Author: ${authorHtml}</div>
+      ${scoreParts.length > 0 ? `<div class="turing-reveal-scores">${scoreParts.join('')}</div>` : ''}
+    </div>
+  `;
+}
+
+function renderTuringStage(): void {
+  const stage = document.getElementById('turing-stage');
+  if (!stage) return;
+
+  const sceneMeta = TURING_SCENES.find((s) => s.id === state.turingSceneId) ?? TURING_SCENES[0];
+  const promptBar = `
+    <div class="turing-prompt-bar">
+      <h3 class="turing-scene-title">${escapeHtml(state.turingMatchup?.scene_title || sceneMeta.title)}</h3>
+      <p class="turing-scene-prompt">${escapeHtml(state.turingMatchup?.scene_prompt || sceneMeta.prompt)}</p>
+    </div>
+  `;
+
+  if (state.turingLoading) {
+    stage.innerHTML = `${promptBar}<div class="turing-empty"><p>Fetching anonymous matchup...</p></div>`;
+    return;
+  }
+
+  if (state.turingError) {
+    stage.innerHTML = `${promptBar}<div class="turing-empty"><h3>Failed to load matchup</h3><p>${escapeHtml(state.turingError)}</p><button type="button" class="btn-ghost" id="turing-retry-btn">Retry</button></div>`;
+    document.getElementById('turing-retry-btn')!.addEventListener('click', () => void loadTuringRound());
+    return;
+  }
+
+  const matchup = state.turingMatchup;
+  if (!matchup) {
+    const runCmd = 'python -m homobench run --tracks t6_homo_turing --recipes recipes/solo-neon-high.json';
+    stage.innerHTML = `
+      ${promptBar}
+      <div class="turing-empty">
+        <h3>No T6 submissions yet</h3>
+        <p>Run <span class="mono">t6_homo_turing</span> with at least two recipes and upload the results to unlock live anonymous blind voting, or preview the arena flow with the built-in sample comparison.</p>
+        <pre class="code-block" style="text-align:left;max-width:100%;">${escapeHtml(runCmd)}</pre>
+        <button type="button" class="btn-primary" id="turing-demo-btn">开启演示对决 (Demo preview)</button>
+      </div>
+    `;
+    document.getElementById('turing-demo-btn')!.addEventListener('click', () => {
+      state.turingDemoEnabled = true;
+      void loadTuringRound();
+    });
+    return;
+  }
+
+  const vote = state.turingVote;
+  const sourceNote =
+    matchup.source === 'api'
+      ? 'Votes saved to Worker D1'
+      : matchup.source === 'demo'
+        ? 'Built-in preview matchup (not counted on leaderboard)'
+        : 'Static snapshot shuffle (votes tallied locally in this browser)';
+
+  const renderCard = (slot: 'A' | 'B', text: string): string => {
+    const isWinner = vote?.choice === slot;
+    const revealed = vote ? vote.revealed[slot] : null;
+    const label = slot === 'A' ? '选手 A' : '选手 B';
+    const voteBtnLabel = slot === 'A' ? 'A 更像活人' : 'B 更像活人';
+    return `
+      <article class="turing-card${isWinner ? ' is-winner' : ''}">
+        <div class="turing-card-head">
+          <span class="turing-slot-label">${label}</span>
+          ${isWinner ? '<span class="turing-vote-tag">你的选择</span>' : ''}
+        </div>
+        <p class="turing-response-text">${escapeHtml(text)}</p>
+        ${
+          revealed
+            ? renderTuringReveal(revealed)
+            : `<button type="button" class="turing-vote-btn" data-vote-slot="${slot}">${voteBtnLabel}</button>`
+        }
+      </article>
+    `;
+  };
+
+  stage.innerHTML = `
+    ${promptBar}
+    <div class="turing-arena-body">
+      <div class="turing-grid">
+        ${renderCard('A', matchup.left.text)}
+        ${renderCard('B', matchup.right.text)}
+      </div>
+      <div class="turing-footer-bar">
+        <span>${escapeHtml(sourceNote)}${vote ? ` · Session tally: A ${vote.stats.left_votes} / B ${vote.stats.right_votes} (${vote.stats.total_votes} votes)` : ''}</span>
+        <div style="display:flex;gap:8px;align-items:center;">
+          ${matchup.source === 'demo' ? '<button type="button" class="btn-ghost" id="turing-exit-demo-btn">Exit demo</button>' : ''}
+          <button type="button" class="${vote ? 'btn-primary' : 'btn-ghost'}" id="turing-next-btn">下一组对决</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  stage.querySelectorAll<HTMLButtonElement>('button[data-vote-slot]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const slot = btn.dataset.voteSlot === 'B' ? 'B' : 'A';
+      const activeMatchupId = matchup.matchup_id;
+      stage.querySelectorAll<HTMLButtonElement>('button[data-vote-slot]').forEach((b) => {
+        b.disabled = true;
+      });
+      try {
+        const result = await submitTuringVote(matchup, slot);
+        if (state.turingMatchup?.matchup_id !== activeMatchupId) return;
+        state.turingVote = result;
+        renderTuringStage();
+      } catch (err) {
+        if (state.turingMatchup?.matchup_id !== activeMatchupId) return;
+        state.turingError = err instanceof Error ? err.message : 'Unable to submit vote.';
+        renderTuringStage();
+      }
+    });
+  });
+
+  document.getElementById('turing-next-btn')!.addEventListener('click', () => void loadTuringRound());
+  const exitDemoBtn = document.getElementById('turing-exit-demo-btn');
+  if (exitDemoBtn) {
+    exitDemoBtn.addEventListener('click', () => {
+      state.turingDemoEnabled = false;
+      void loadTuringRound();
+    });
+  }
 }
 
 function wireCopyButton(button: HTMLButtonElement, text: string): void {
@@ -601,7 +1125,7 @@ function wireCopyButton(button: HTMLButtonElement, text: string): void {
 function renderDiffLines(diffText: string, limitLines = 240): string {
   const lines = diffText.split('\n');
   const shown = lines.slice(0, limitLines);
-  const body = shown
+  return shown
     .map((line) => {
       let cls = '';
       if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ')) cls = 'is-file';
@@ -611,7 +1135,6 @@ function renderDiffLines(diffText: string, limitLines = 240): string {
       return `<div class="diff-line ${cls}">${escapeHtml(line || ' ')}</div>`;
     })
     .join('');
-  return body;
 }
 
 function openRecipeDrawer(entry: LeaderboardEntry): void {
@@ -633,22 +1156,40 @@ function openRecipeDrawer(entry: LeaderboardEntry): void {
     : 'Reproduce command is enabled only after deterministic verification.';
   const recipeJson = JSON.stringify(entry.recipe, null, 2);
   const noticeText = entry.trace_notice || trustScopeText(entry.trust_tier);
+  const timedOut = isTimedOut(entry);
+  const pt = getPassedTotal(entry);
+  const effort = getEntryEffort(entry);
 
   header.innerHTML = `
     <div>
       <h2 class="drawer-title">${escapeHtml(entry.recipe_name)}</h2>
       <div class="drawer-meta">
         <span>${escapeHtml(shortTrackLabel(entry.track_id))}</span>
-        <span>${escapeHtml(entry.author)}</span>
+        <span class="drawer-meta-effort">Effort: ${escapeHtml(formatEffortLabel(effort))}</span>
+        ${renderAuthorChip(entry)}
         <span class="mono" title="Recipe fingerprint">${escapeHtml(shortHash(entry.recipe_fingerprint, 12))}</span>
         <span class="trust-pill tier-${escapeHtml(entry.trust_tier)}">${escapeHtml(trustLabel(entry.trust_tier))}</span>
       </div>
     </div>
-    <button type="button" class="drawer-close" id="drawer-close-btn" aria-label="Close inspector">&times;</button>
+    <div class="drawer-header-actions">
+      <button type="button" class="tea-btn${state.teaOfferedKeys.has(entry.entry_id) ? ' is-offered' : ''}"
+              id="drawer-tea-btn" data-tea-key="${escapeHtml(entry.entry_id)}"
+              ${state.teaBusyKeys.has(entry.entry_id) ? 'disabled' : ''}
+              title="给这个配方记录奉一杯红茶">
+        <span aria-hidden="true">☕</span>
+        <span>奉茶</span>
+        <span class="tea-count tabular">${getEntryTeaCount(entry.entry_id)}</span>
+      </button>
+      <button type="button" class="drawer-close" id="drawer-close-btn" aria-label="Close inspector">&times;</button>
+    </div>
   `;
 
+  const passValue = pt
+    ? `${pt.passed}/${pt.total} · ${formatPct(entry.score.pass_rate, 0)}${timedOut ? ' (timeout)' : ''}`
+    : `${formatPct(entry.score.pass_rate)}${timedOut ? ' (timeout)' : ''}`;
+
   const metrics: Array<{ label: string; value: string }> = [
-    { label: 'Pass / accuracy', value: formatPct(entry.score.pass_rate) },
+    { label: 'Pass / score', value: passValue },
     { label: 'Wall clock', value: formatSeconds(entry.score.wall_seconds) },
     { label: 'Shared Gemini USD', value: formatUsd(entry.score.shared_gemini_usd_eq) },
     { label: 'Estimated total USD', value: formatUsd(entry.score.estimated_total_usd) },
@@ -659,6 +1200,13 @@ function openRecipeDrawer(entry: LeaderboardEntry): void {
       { label: 'Finding recall', value: formatPct(entry.score.finding_recall) },
       { label: 'False block rate', value: formatPct(entry.score.false_block_rate) },
       { label: 'Optional hit rate', value: formatPct(entry.score.optional_hit_rate) },
+    );
+  } else if (entry.track_kind === 'turing') {
+    metrics.push(
+      { label: 'Fact retention', value: formatPct(entry.score.turing_fact_retention) },
+      { label: 'Anti-slop', value: formatPct(entry.score.turing_anti_slop) },
+      { label: 'Meme balance', value: formatPct(entry.score.turing_meme_balance) },
+      { label: 'Failed calls', value: String(entry.failed_calls) },
     );
   } else {
     metrics.push(
@@ -714,10 +1262,51 @@ function openRecipeDrawer(entry: LeaderboardEntry): void {
                     ${
                       c.response
                         ? `<details style="margin-top:6px;">
-                            <summary style="font-size:0.8125rem;color:var(--cobalt);cursor:pointer;">Read review output</summary>
+                            <summary style="font-size:0.8125rem;color:var(--accent);cursor:pointer;">Read review output</summary>
                             <pre class="code-block case-response">${escapeHtml(c.response)}</pre>
                           </details>`
                         : ''
+                    }
+                  </div>`;
+              })
+              .join('')}
+          </div>
+        </details>`
+      : '';
+
+  const turingSection =
+    entry.track_kind === 'turing' && entry.case_results.length > 0
+      ? `<details class="details-block" open>
+          <summary>Turing scene outputs (${entry.case_results.length} scenes)</summary>
+          <div class="details-content case-list">
+            ${entry.case_results
+              .map((c) => {
+                const sceneId = c.scene_id ?? c.id;
+                const sceneTitle = c.title ?? sceneId;
+                const scoreLine = [
+                  c.fact_retention !== null && c.fact_retention !== undefined
+                    ? `Fact ${formatPct(c.fact_retention, 0)}`
+                    : '',
+                  c.anti_slop_score !== null && c.anti_slop_score !== undefined
+                    ? `Anti-slop ${formatPct(c.anti_slop_score, 0)}`
+                    : '',
+                  c.meme_balance !== null && c.meme_balance !== undefined
+                    ? `Meme ${formatPct(c.meme_balance, 0)}`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+                return `
+                  <div class="case-row">
+                    <div class="case-row-head">
+                      <span class="case-row-id">${escapeHtml(sceneTitle)}</span>
+                      ${c.score !== null && c.score !== undefined ? `<span class="case-row-verdict">${formatPct(c.score, 0)}</span>` : ''}
+                    </div>
+                    ${scoreLine ? `<div class="case-row-hits">${escapeHtml(scoreLine)}</div>` : ''}
+                    ${
+                      c.response
+                        ? `<pre class="code-block case-response">${escapeHtml(c.response)}</pre>`
+                        : `<div class="case-row-hits">原文仅在「T6 匿名盲测 PK」中盲评展示，避免投票前剧透模型身份。</div>`
                     }
                   </div>`;
               })
@@ -781,6 +1370,7 @@ function openRecipeDrawer(entry: LeaderboardEntry): void {
       <pre class="code-block">${escapeHtml(recipeJson)}</pre>
     </div>
 
+    ${turingSection}
     ${caseSection}
     ${diffSection}
 
@@ -821,6 +1411,9 @@ function openRecipeDrawer(entry: LeaderboardEntry): void {
     });
   }
 
+  document.getElementById('drawer-tea-btn')!.addEventListener('click', () => {
+    void handleOfferEntryTea(entry.entry_id);
+  });
   document.getElementById('drawer-close-btn')!.addEventListener('click', closeDrawer);
 
   drawer.setAttribute('aria-hidden', 'false');
@@ -838,18 +1431,60 @@ function openSubmitDrawer(): void {
 
   const packCmd =
     'python -m homobench pack results/my_run.json --author YOUR_HANDLE --out submissions/my_handle_20261219.bundle.json';
+  const loginCmd = 'python -m homobench login --endpoint https://<your-arena-worker>';
   const submitCmd =
     'python -m homobench submit submissions/my_handle_20261219.bundle.json --api https://<your-arena-worker>';
 
+  const authBannerHtml = state.auth.authenticated && state.auth.user
+    ? `<div class="trust-notice tier-official">Signed in as <strong>@${escapeHtml(state.auth.user.github_login)}</strong>. Uploads will bind author identity and GitHub avatar automatically.</div>`
+    : state.auth.mode === 'api' && state.auth.oauth_configured
+      ? `<div class="trust-notice tier-pending">GitHub sign-in required for API uploads. <a href="/api/auth/github/login" style="font-weight:600;">Sign in with GitHub</a> or run <span class="mono">python -m homobench login</span>.</div>`
+      : `<div class="trust-notice">Static snapshot mode detected: use Path A (GitHub PR) or point your local CLI to a deployed Arena Worker with GitHub OAuth configured.</div>`;
+
   header.innerHTML = `
     <div>
-      <h2 class="drawer-title">Submit a benchmark run</h2>
-      <p class="drawer-meta">Both paths feed the same deterministic re-grader and leaderboard schema.</p>
+      <h2 class="drawer-title">派你的 Agent 来打擂</h2>
+      <p class="drawer-meta">One universal prompt for any local harness, plus direct bundle upload and GitHub PR paths.</p>
     </div>
     <button type="button" class="drawer-close" id="drawer-close-btn" aria-label="Close submit drawer">&times;</button>
   `;
 
   body.innerHTML = `
+    <div class="drawer-section">
+      <div class="universal-prompt-box">
+        <div class="drawer-section-head">
+          <h3>一键托管给你的本地 Harness</h3>
+          <button type="button" class="btn-primary" id="copy-universal-prompt-btn">复制提示词</button>
+        </div>
+        <p class="drawer-prose">
+          粘贴到 Claude Code、Antigravity、Codex、OpenCode 或 Pi 任意会话中即可自动探测工具链、跑赛道、打包并引导登录上传。
+        </p>
+        <p class="universal-prompt-text">${escapeHtml(UNIVERSAL_RUNNER_PROMPT)}</p>
+      </div>
+    </div>
+
+    <div class="drawer-section">
+      ${authBannerHtml}
+    </div>
+
+    <div class="drawer-section">
+      <div class="drawer-section-head">
+        <h3>Path B: Worker API upload</h3>
+        <button type="button" class="btn-ghost" id="copy-submit-btn">Copy commands</button>
+      </div>
+      <p class="drawer-prose">
+        Sign in with GitHub via Device Flow or Web OAuth, then drop your <span class="mono">.bundle.json</span> file below (2 MB max).
+        The server binds your verified GitHub profile, assigns an immutable SHA-256 digest, and dispatches async CI re-grading.
+      </p>
+      <pre class="code-block">${escapeHtml(`${loginCmd}\n${submitCmd}`)}</pre>
+      <label class="dropzone" id="bundle-dropzone" for="bundle-file-input">
+        <p class="dropzone-title">Drop a .bundle.json file here or click to browse</p>
+        <p class="dropzone-sub">Posts to POST /api/submissions with credentials (rejects mock bundles and payloads over 2 MB)</p>
+        <input type="file" id="bundle-file-input" accept=".json,application/json" />
+      </label>
+      <div id="upload-status" hidden></div>
+    </div>
+
     <div class="drawer-section">
       <div class="drawer-section-head">
         <h3>Path A: GitHub pull request</h3>
@@ -857,41 +1492,30 @@ function openSubmitDrawer(): void {
       </div>
       <p class="drawer-prose">
         Pack your run into a Bundle v1 file, commit it under <span class="mono">submissions/</span>, and open a pull request.
-        A secret-free CI job verifies track hashes and deterministically re-grades coding tests and T4 rubrics.
+        A secret-free CI job verifies track hashes and deterministically re-grades coding tests, T4 review rubrics, and T6 Turing scenes.
       </p>
       <pre class="code-block">${escapeHtml(packCmd)}</pre>
-    </div>
-
-    <div class="drawer-section">
-      <div class="drawer-section-head">
-        <h3>Path B: Worker API upload</h3>
-        <button type="button" class="btn-ghost" id="copy-submit-btn">Copy command</button>
-      </div>
-      <p class="drawer-prose">
-        Upload directly via CLI or drop a <span class="mono">.bundle.json</span> file below (2 MB max).
-        The server assigns an immutable ID and SHA-256 digest, marks the run pending, and dispatches async CI re-grading.
-      </p>
-      <pre class="code-block">${escapeHtml(submitCmd)}</pre>
-      <label class="dropzone" id="bundle-dropzone" for="bundle-file-input">
-        <p class="dropzone-title">Drop a .bundle.json file here or click to browse</p>
-        <p class="dropzone-sub">Posts to POST /api/submissions (rejects mock bundles and payloads over 2 MB)</p>
-        <input type="file" id="bundle-file-input" accept=".json,application/json" />
-      </label>
-      <div id="upload-status" hidden></div>
     </div>
 
     <div class="drawer-section">
       <h3>Trust and verification policy</h3>
       <p class="drawer-prose">
         Mock runs (<span class="mono">mock: true</span> or <span class="mono">harness: "mock"</span>) are rejected automatically.
-        Community submissions that pass independent re-grading earn <span class="mono">diff-verified</span> status; wall clock,
-        token usage, and harness claims remain self-declared unless executed on the official maintainer runner.
+        Timed-out runs preserve partial credit and are flagged honestly as <span class="mono">(timeout)</span> instead of zeroing out.
+        Community submissions passing independent re-grading earn <span class="mono">diff-verified</span> status.
       </p>
     </div>
   `;
 
+  wireCopyButton(
+    document.getElementById('copy-universal-prompt-btn') as HTMLButtonElement,
+    UNIVERSAL_RUNNER_PROMPT,
+  );
   wireCopyButton(document.getElementById('copy-pack-btn') as HTMLButtonElement, packCmd);
-  wireCopyButton(document.getElementById('copy-submit-btn') as HTMLButtonElement, submitCmd);
+  wireCopyButton(
+    document.getElementById('copy-submit-btn') as HTMLButtonElement,
+    `${loginCmd}\n${submitCmd}`,
+  );
   document.getElementById('drawer-close-btn')!.addEventListener('click', closeDrawer);
 
   const dropzone = document.getElementById('bundle-dropzone')!;
@@ -960,5 +1584,17 @@ async function refreshData(): Promise<void> {
   }
 }
 
+async function hydrateAncillary(): Promise<void> {
+  const [auth, tea] = await Promise.all([fetchAuthMe(), fetchAllTea()]);
+  state.auth = auth;
+  state.teaCounts = { ...tea.counts };
+  renderAuthSlot();
+  if (state.payload) {
+    renderAll();
+  }
+}
+
 renderShell();
+applyTheme(state.theme);
 void refreshData();
+void hydrateAncillary();

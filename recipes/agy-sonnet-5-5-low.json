@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "agy-sonnet-5-5-low",
+  "name": "Antigravity Sonnet 5.5 Low",
+  "author": "HomoBench Official",
+  "description": "Solo Sonnet 5.5 at low effort via Antigravity.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "agy", "model": "claude-sonnet-5-5-low" }
+  },
+  "reviewers": []
+}

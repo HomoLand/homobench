@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "pi-kimi-k3-1-pro",
+  "name": "Pi Kimi K3.1 Pro High",
+  "author": "HomoBench Official",
+  "description": "Solo Kimi K3.1 Pro at high effort via Pi.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "pi", "model": "opencode-go/kimi-k3.1-pro", "effort": "high" }
+  },
+  "reviewers": []
+}

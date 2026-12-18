@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "pi-qwen4-max",
+  "name": "Pi Qwen4 Max High",
+  "author": "HomoBench Official",
+  "description": "Solo Qwen4 Max at high effort via Pi.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "pi", "model": "opencode-go/qwen4-max", "effort": "high" }
+  },
+  "reviewers": []
+}

@@ -7,12 +7,12 @@ from time import perf_counter
 
 from .adapters import ADAPTERS, ASTRA_MODEL, AgyAdapter, MockAdapter, make_adapter
 from .models import (AgentCallResult, Changeset, NodeSpec, RecipeSpec, ReviewCase, RunReport,
-                     Score, SliceSpec, TrackSpec)
+                     Score, SliceSpec, TrackSpec, TuringScene)
 from .recipes import load_recipe, recipe_fingerprint, review_nodes, validate_compatibility
-from .scoring import cleanliness, merge_reviews, parse_review, price_calls, score_reviews
+from .scoring import cleanliness, merge_reviews, parse_review, price_calls, score_reviews, score_turing
 from .snapshot import (apply_changes, diff, encode_changeset, matches, reference_changes, snapshot,
-                       track_version_hash)
-from .tracks import check_source, golden_review, hidden_tests, run_tests, sandbox
+                       temporary_dir, track_version_hash)
+from .tracks import check_source, golden_response, golden_review, hidden_tests, run_tests, sandbox
 
 NEON = "gemini-4-neon-high"
 WORKER = "gemini-helium-high"
@@ -43,7 +43,7 @@ def _call(node: NodeSpec, phase: str, cwd: Path, prompt: str, timeout: float, mo
         adapter = MockAdapter(node.model, edits=edits, allowed_paths=allowed_paths, response=response)
     else:
         adapter = make_adapter(node, read_only=review)
-    call = adapter.run(cwd, prompt, timeout)
+    call = adapter.run(cwd, prompt, timeout or None)
     call.phase = phase
     call.effort = call.effort or node.effort
     if mock:
@@ -191,6 +191,8 @@ def _coding(track: TrackSpec, recipe: RecipeSpec, timeout: float, mock: bool) ->
         # No agent or worker may still be running when this directory becomes visible.
         report.hidden = hidden_tests(track, cwd)
         report.score.pass_rate = report.hidden.pass_rate
+        report.score.passed_tests = report.hidden.passed
+        report.score.total_tests = report.hidden.tests_run
     return report
 
 
@@ -222,10 +224,35 @@ def _review(track: TrackSpec, recipe: RecipeSpec, timeout: float, mock: bool) ->
                      regrade_capable=True)
 
 
-def run_recipe(track: TrackSpec, recipe: RecipeSpec, timeout: float = 240, mock: bool = False) -> RunReport:
+def _turing(track: TrackSpec, recipe: RecipeSpec, timeout: float, mock: bool) -> RunReport:
+    node = recipe.nodes.get("code") or recipe.nodes["review"]
+
+    def respond(scene: TuringScene):
+        golden = golden_response(track, scene) if mock or node.harness == "mock" else ""
+        with temporary_dir("hb_scene_") as cwd:
+            cwd.chmod(0o500)
+            try:
+                return _call(node, f"scene:{scene.id}", cwd, track.prompt + "\n\n" + scene.prompt,
+                             timeout, mock, review=True, response=golden)
+            finally:
+                cwd.chmod(0o700)
+
+    start = perf_counter()
+    if recipe.topology in ("plan_zerg", "pipeline_review"):
+        calls = _parallel(respond, track.scenes)
+    else:
+        calls = list(map(respond, track.scenes))
+    elapsed = perf_counter() - start
+    responses = {scene.id: call.response for scene, call in zip(track.scenes, calls)}
+    score, results = score_turing(track.scenes, responses)
+    score.wall_seconds = elapsed
+    return RunReport(track.id, recipe.id, score, calls, results, regrade_capable=True)
+
+
+def run_recipe(track: TrackSpec, recipe: RecipeSpec, timeout: float = 900, mock: bool = False) -> RunReport:
     validate_compatibility(recipe, track)
     with check_source(track):
-        execute = _coding if track.kind == "coding" else _review
+        execute = {"coding": _coding, "review": _review, "turing": _turing}[track.kind]
         report = execute(track, recipe, timeout, mock)
         report.recipe_id = recipe.id
         report.recipe_fingerprint = recipe_fingerprint(recipe)
@@ -235,7 +262,7 @@ def run_recipe(track: TrackSpec, recipe: RecipeSpec, timeout: float = 240, mock:
         return report
 
 
-def run_workflow(track: TrackSpec, workflow: str, timeout: float = 240, mock: bool = False) -> RunReport:
+def run_workflow(track: TrackSpec, workflow: str, timeout: float = 900, mock: bool = False) -> RunReport:
     if workflow not in WORKFLOWS:
         raise ValueError(f"Unknown workflow: {workflow}")
     return run_recipe(track, load_recipe(workflow), timeout, mock)

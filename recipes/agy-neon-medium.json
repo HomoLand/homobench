@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "agy-neon-medium",
+  "name": "Antigravity Neon Medium",
+  "author": "HomoBench Official",
+  "description": "Solo Neon at medium effort via Antigravity.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "agy", "model": "gemini-4-neon-medium" }
+  },
+  "reviewers": []
+}

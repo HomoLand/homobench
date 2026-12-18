@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "pi-glm-5-4",
+  "name": "Pi GLM 5.4 High",
+  "author": "HomoBench Official",
+  "description": "Solo GLM 5.4 at high effort via Pi.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "pi", "model": "opencode-go/glm-5.4", "effort": "high" }
+  },
+  "reviewers": []
+}

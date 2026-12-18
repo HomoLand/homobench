@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from dataclasses import replace
@@ -16,15 +17,15 @@ from test_harness import TempTest, coding, put, review
 
 from homobench import bundle, cli
 from homobench.adapters import (ADAPTERS, MANAGED_FLAGS, AgyAdapter, AstraAdapter, CodexAdapter,
-                                ShellAdapter, make_adapter, run_process)
+                                OpenCodeAdapter, PiAdapter, ShellAdapter, make_adapter, run_process)
 from homobench.models import AgentCallResult, Changeset, NodeSpec
-from homobench.recipes import (list_recipes, load_recipe, parse_recipe, recipe_fingerprint,
-                               validate_compatibility)
+from homobench.recipes import (EFFORT_ORDER, expand_recipe_efforts, list_recipes, load_recipe, parse_recipe,
+                               recipe_fingerprint, validate_compatibility)
 from homobench.report import write_results
-from homobench.scoring import arena_cost, quota
+from homobench.scoring import arena_cost, quota, score_turing
 from homobench.snapshot import (decode_changeset, encode_changeset, source_hash, track_version_hash,
                                 validate_external_changeset)
-from homobench.tracks import run_tests
+from homobench.tracks import load_track, run_tests, verify_track
 from homobench.workflows import WORKFLOWS, run_recipe
 
 NODE = {"harness": "agy", "model": "gemini-helium-high"}
@@ -38,7 +39,25 @@ def recipe(topology, roles=(), reviewers=0):
 class RecipeTests(TempTest):
     def test_builtins_and_canonical_fingerprint(self):
         recipes = list_recipes()
-        self.assertEqual({r.id for r in recipes}, {*WORKFLOWS, "claude-plan-helium-zerg-astra-review", "codex-astra-solo"})
+        self.assertEqual({r.id for r in recipes}, {
+            *WORKFLOWS, "claude-plan-helium-zerg-astra-review", "codex-astra-solo",
+            "pi-astra-high", "codex-astra-high", "pi-deepseek-v4-pro", "pi-deepseek-v4-1-flash", "pi-glm-5-4",
+            "pi-kimi-k3-1-pro", "pi-qwen4-max", "pi-minimax-m4", "pi-grok-4-7", "agy-neon-high", "agy-sonnet-5-5-high",
+            "cross-neon-plan-deepseek-code-astra-review", "cross-helium-plan-qwen4-code-astra-review",
+            "solo-helium-low",
+            "agy-carbon-low", "agy-carbon-medium", "agy-carbon-high",
+            "agy-neon-low", "agy-neon-medium", "agy-neon-xhigh",
+            "agy-sonnet-5-5-low", "agy-sonnet-5-5-medium",
+            "agy-opus-5-5-low", "agy-opus-5-5-medium", "agy-opus-5-5-high",
+            "codex-astra-low", "codex-astra-medium", "codex-astra-xhigh", "codex-astra-max",
+            "pi-astra-low", "pi-astra-medium", "pi-astra-xhigh", "pi-astra-max",
+            "pi-deepseek-v4-1-flash-off", "pi-deepseek-v4-1-flash-low", "pi-deepseek-v4-1-flash-max",
+            "pi-deepseek-v4-pro-max",
+            "pi-glm-5-4-off", "pi-glm-5-4-low", "pi-glm-5-4-max",
+            "pi-kimi-k3-1-pro-off", "pi-kimi-k3-1-pro-low", "pi-kimi-k3-1-pro-max",
+            "pi-grok-4-7-off", "pi-grok-4-7-low", "pi-grok-4-7-medium", "pi-grok-4-7-xhigh",
+            "pi-qwen4-max-off", "pi-qwen4-max-low", "pi-qwen4-max-medium",
+        })
         for r in recipes:
             self.assertEqual(r, load_recipe(r.id))
         data = recipe("plan_code", ["plan", "code"])
@@ -60,7 +79,7 @@ class RecipeTests(TempTest):
                 parse_recipe(base | invalid)
         for node in [dict(NODE, harness="unknown"), dict(NODE, effort="low"), dict(NODE, model=""),
                      dict(NODE, extra_args="--help"), dict(NODE, command_template=["echo"]),
-                     dict(NODE, harness="shell"), dict(NODE, harness="codex", effort="high")]:
+                     dict(NODE, harness="shell"), dict(NODE, harness="claude-code", effort="high")]:
             with self.subTest(node=node), self.assertRaises(ValueError):
                 parse_recipe(dict(base, nodes={"code": node}))
 
@@ -119,6 +138,108 @@ class RecipeTests(TempTest):
             self.assertEqual(cli.main(args), 1)
             run.assert_not_called()
 
+    def test_expand_recipe_efforts(self):
+        self.assertEqual(EFFORT_ORDER, ("off", "minimal", "low", "medium", "high", "xhigh", "max"))
+
+        helium = load_recipe("solo-helium-high")
+        expanded = expand_recipe_efforts(helium, ["low", "medium", "high", "xhigh", "low"])
+        self.assertEqual([r.id for r in expanded],
+                         ["solo-helium-low", "solo-helium-medium", "solo-helium-high", "solo-helium-xhigh"])
+        self.assertEqual([r.name for r in expanded],
+                         ["Solo Helium Low", "Solo Helium Medium", "Solo Helium High", "Solo Helium XHigh"])
+        self.assertEqual([r.nodes["code"].model for r in expanded],
+                         ["gemini-helium-low", "gemini-helium-medium", "gemini-helium-high", "gemini-helium-xhigh"])
+        self.assertTrue(all(r.nodes["code"].effort is None for r in expanded))
+        self.assertIs(expanded[2], helium)
+
+        neon = load_recipe("agy-neon-high")
+        for r, eff in zip(expand_recipe_efforts(neon, ["low", "medium", "high", "xhigh"]),
+                          ["low", "medium", "high", "xhigh"], strict=True):
+            builtin = load_recipe(f"agy-neon-{eff}")
+            self.assertEqual((r.id, r.name, r.nodes), (builtin.id, builtin.name, builtin.nodes))
+
+        for base_id, efforts in [("pi-astra-high", ["low", "medium", "high", "xhigh", "max"]),
+                                 ("codex-astra-high", ["low", "medium", "high", "xhigh", "max"])]:
+            base = load_recipe(base_id)
+            prefix = base_id.removesuffix("-high")
+            result = expand_recipe_efforts(base, efforts)
+            self.assertEqual([r.id for r in result], [f"{prefix}-{eff}" for eff in efforts])
+            self.assertEqual([r.nodes["code"].effort for r in result], efforts)
+            for r in result:
+                builtin = load_recipe(r.id)
+                self.assertEqual((r.id, r.name, r.nodes), (builtin.id, builtin.name, builtin.nodes))
+
+        ds_pro = load_recipe("pi-deepseek-v4-pro")
+        ds_expanded = expand_recipe_efforts(ds_pro, ["high", "max"])
+        self.assertIs(ds_expanded[0], ds_pro)
+        self.assertEqual(ds_expanded[1].id, "pi-deepseek-v4-pro-max")
+        self.assertEqual(ds_expanded[1].name, "Pi DeepSeek V4 Pro Max")
+        self.assertEqual(ds_expanded[1].nodes["code"].effort, "max")
+
+        qwen = load_recipe("pi-qwen4-max")
+        qwen_expanded = expand_recipe_efforts(qwen, ["off", "low", "medium", "high"])
+        self.assertEqual([r.id for r in qwen_expanded],
+                         ["pi-qwen4-max-off", "pi-qwen4-max-low", "pi-qwen4-max-medium", "pi-qwen4-max"])
+        self.assertEqual([r.name for r in qwen_expanded],
+                         ["Pi Qwen4 Max Off", "Pi Qwen4 Max Low", "Pi Qwen4 Max Medium", "Pi Qwen4 Max High"])
+        self.assertIs(qwen_expanded[3], qwen)
+
+        for harness in ("opencode", "astra"):
+            custom = parse_recipe(dict(schema_version=2, id=f"{harness}-demo-high", name="Demo High",
+                                       topology="solo", nodes={"code": {"harness": harness, "model": "m", "effort": "high"}}))
+            out = expand_recipe_efforts(custom, ["low", "xhigh"])
+            self.assertEqual([r.id for r in out], [f"{harness}-demo-low", f"{harness}-demo-xhigh"])
+            self.assertEqual([r.nodes["code"].effort for r in out], ["low", "xhigh"])
+
+        for bad_effort in ("off", "minimal", "max"):
+            with self.subTest(agy_bad_effort=bad_effort), self.assertRaises(ValueError):
+                expand_recipe_efforts(helium, [bad_effort])
+        for bad_efforts in ([], ["ultra"], [""], "low"):
+            with self.subTest(bad_efforts=bad_efforts), self.assertRaises(ValueError):
+                expand_recipe_efforts(ds_pro, bad_efforts)
+        with self.assertRaises(ValueError):
+            expand_recipe_efforts(load_recipe("neon-plan-helium-zerg"), ["low"])
+        with self.assertRaises(ValueError):
+            expand_recipe_efforts(parse_recipe(recipe("solo", ["review"])), ["low"])
+        claude_solo = parse_recipe(dict(schema_version=2, id="claude-solo", topology="solo",
+                                        nodes={"code": {"harness": "claude-code", "model": "claude"}}))
+        with self.assertRaises(ValueError):
+            expand_recipe_efforts(claude_solo, ["low"])
+
+    def test_cli_efforts_sweep_mock_and_rejections(self):
+        code = coding(self.root)
+        out1 = self.root / "agy_sweep.json"
+        out2 = self.root / "pi_sweep.json"
+        with patch.object(cli, "TRACKS_DIR", self.root), redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main([
+                "run", "--tracks", code.id, "--recipes", "solo-helium-high",
+                "--efforts", "low,medium,high", "--mock", "--out", str(out1),
+            ]), 0)
+            self.assertEqual(cli.main([
+                "run", "--tracks", code.id, "--recipes", "pi-deepseek-v4-pro",
+                "--efforts", "high,max", "--mock", "--out", str(out2),
+            ]), 0)
+        data1 = json.loads(out1.read_text(encoding="utf-8"))
+        self.assertEqual([r["recipe_id"] for r in data1["runs"]],
+                         ["solo-helium-low", "solo-helium-medium", "solo-helium-high"])
+        self.assertEqual([r["calls"][0]["effort"] for r in data1["runs"]], ["low", "medium", "high"])
+        data2 = json.loads(out2.read_text(encoding="utf-8"))
+        self.assertEqual([r["recipe_id"] for r in data2["runs"]],
+                         ["pi-deepseek-v4-pro", "pi-deepseek-v4-pro-max"])
+        self.assertEqual([r["calls"][0]["effort"] for r in data2["runs"]], ["high", "max"])
+
+        with patch.object(cli, "TRACKS_DIR", self.root), patch.object(cli, "run_recipe") as run, \
+                redirect_stderr(io.StringIO()):
+            for bad_args in [
+                ["run", "--tracks", code.id, "--workflows", "solo-helium-high", "--efforts", "low,high"],
+                ["run", "--tracks", code.id, "--recipes", "neon-plan-helium-zerg", "--efforts", "low,high"],
+                ["run", "--tracks", code.id, "--recipes", "solo-helium-high", "--efforts", "off"],
+                ["run", "--tracks", code.id, "--recipes", "pi-deepseek-v4-pro", "--efforts", "low,,high"],
+            ]:
+                with self.subTest(bad_args=bad_args):
+                    self.assertEqual(cli.main(bad_args), 1)
+            run.assert_not_called()
+
 
 class TransportTests(TempTest):
     def test_guards_every_backend(self):
@@ -164,17 +285,21 @@ Path(out).write_bytes(Path(src).read_bytes())
             for git, readonly in [(False, False), (True, True), (True, False)]:
                 if git:
                     (self.root / ".git").mkdir(exist_ok=True)
-                call = CodexAdapter("custom", read_only=readonly).run(self.root, "task")
+                call = CodexAdapter("custom", "high", read_only=readonly).run(self.root, "task")
                 cmd = run.call_args.args[0]
+                writable_sandbox = "danger-full-access" if os.name == "nt" else "workspace-write"
                 self.assertEqual("--skip-git-repo-check" in cmd, readonly or not git)
-                self.assertEqual("--full-auto" in cmd, git and not readonly)
+                self.assertEqual(writable_sandbox in cmd, git and not readonly)
                 self.assertEqual("read-only" in cmd, readonly or not git)
+                self.assertIn('model_reasoning_effort="high"', cmd)
+                self.assertEqual(cmd[-1], "-")
                 self.assertEqual(run.call_args.kwargs["stdin_text"], "task")
                 self.assertEqual(call.response, "final")
 
     def test_pi_claude_opencode_and_agy_file(self):
         for harness, effort, flags, output in [
-            ("pi", "high", ["--no-session", "--thinking", "high", "read,grep,find,ls"], "done"),
+            ("pi", "high", ["--mode", "json", "--no-session", "--thinking", "high", "read,grep,find,ls"],
+             '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}'),
             ("claude-code", None, ["--permission-mode", "plan", "--output-format"], '{"result":"done"}'),
             ("opencode", None, ["run", "--format", "json"], '{"type":"text","part":{"text":"done"}}\n'),
         ]:
@@ -182,13 +307,87 @@ Path(out).write_bytes(Path(src).read_bytes())
             with patch("homobench.adapters.run_process", return_value=proc) as run:
                 call = make_adapter(NodeSpec(harness, "custom", effort), read_only=True).run(self.root, "task")
                 self.assertTrue(set(flags).issubset(run.call_args.args[0]))
-                self.assertEqual(run.call_args.kwargs["stdin_text"], "task")
+                self.assertEqual(run.call_args.kwargs["stdin_text"], "task" if harness == "claude-code" else None)
                 self.assertEqual((call.harness, call.response, call.external_quota), (harness, "done", True))
         with patch("homobench.adapters.run_process", return_value=subprocess.CompletedProcess([], 0, '{"result":"ok"}', "")) as run:
             for length in (20000, 20001):
                 call = AgyAdapter(NODE["model"]).run(self.root, "x" * length)
                 self.assertEqual("--add-dir" in run.call_args.args[0], length > 20000)
                 self.assertEqual(call.effort, "high")
+
+    def test_unlimited_timeout(self):
+        result = run_process([sys.executable, "-c", "import time;time.sleep(.05);print(42)"], self.root, 0)
+        self.assertEqual(result.stdout.strip(), "42")
+        with patch("homobench.adapters.run_process", return_value=subprocess.CompletedProcess([], 0, '{"result":"ok"}', "")) as run:
+            for seconds in (0, None):
+                for prompt in ("task", "x" * 20001):
+                    self.assertTrue(AgyAdapter(NODE["model"]).run(self.root, prompt, seconds).ok)
+                    cmd, _, timeout = run.call_args.args
+                    self.assertIsNone(timeout)
+                    self.assertEqual(cmd[cmd.index("--print-timeout") + 1], "0s")
+
+    def test_pi_json_turns_final_text_and_cost(self):
+        def turn(text, count, cost):
+            usage = dict(input=count, output=count * 2, cacheRead=count * 3, reasoning=count * 4, cost=dict(total=cost))
+            parts = [dict(type="thinking", thinking="private"), dict(type="text", text=text), dict(type="text", text="!")]
+            return dict(type="turn_end", message=dict(role="assistant", content=parts, usage=usage))
+
+        first, last = turn("working", 4, 0.125), turn("final", 6, 0.25)
+        events = [first, dict(last, type="message_end"), last, dict(type="message_end", message=dict(role="toolResult"))]
+
+        def fake(cmd, cwd, timeout, **kwargs):
+            self.assertIsNone(kwargs["stdin_text"])
+            self.assertIsNone(timeout)
+            self.assertEqual(cmd[1:7], ["--mode", "json", "-p", "--no-session", "--model", "provider/demo"])
+            self.assertTrue(cmd[-2].startswith("@"))
+            source = Path(cmd[-2][1:])
+            self.assertFalse(source.is_relative_to(cwd))
+            self.assertEqual(source.read_text(encoding="utf-8"), "写作")
+            return subprocess.CompletedProcess(cmd, 0, "\n".join(map(json.dumps, events)), "")
+
+        with patch("homobench.adapters.run_process", side_effect=fake):
+            call = PiAdapter("provider/demo", "high").run(self.root, "写作", 0)
+        self.assertTrue(call.ok, call.raw_error)
+        self.assertEqual(call.response, "final!")
+        self.assertEqual((call.input_tokens, call.output_tokens, call.cache_read_tokens, call.thinking_tokens),
+                         (10, 20, 30, 40))
+        self.assertEqual(call.reported_cost_usd, 0.375)
+        priced = AgentCallResult(True, model=NODE["model"], input_tokens=10**6, output_tokens=0)
+        self.assertEqual(arena_cost([priced, call]), (1.875, 1))
+        self.assertEqual(arena_cost([replace(call, reported_cost_usd=0)]), (0, 1))
+        for invalid in (-1, float("nan"), float("inf")):
+            self.assertEqual(arena_cost([replace(call, reported_cost_usd=invalid)]), (None, 1))
+        err_event = json.dumps(dict(type="message_end", message=dict(role="assistant", content=[], stopReason="error", errorMessage="429 GoUsageLimitError")))
+        with patch("homobench.adapters.run_process", return_value=subprocess.CompletedProcess([], 0, err_event, "")):
+            err_call = PiAdapter("provider/demo", "low").run(self.root, "task")
+        self.assertFalse(err_call.ok)
+        self.assertIn("429 GoUsageLimitError", err_call.raw_error or "")
+
+    def test_opencode_1196_inline_and_file(self):
+        events = [dict(type="step_start"), dict(type="text", part=dict(text="answer")),
+                  dict(type="step_finish", part=dict(cost=0.02, tokens=dict(input=11, output=7, reasoning=3,
+                                                                             cache=dict(read=5))))]
+        for length, readonly in ((12000, False), (12001, True)):
+            prompt = "a" * length
+
+            def fake(cmd, cwd, timeout, **kwargs):
+                self.assertEqual(cmd[1:8], ["run", "--model", "p/m", "--format", "json", "--variant", "high"])
+                self.assertEqual("--auto" in cmd, not readonly)
+                self.assertEqual(cmd[cmd.index("--dir") + 1], str(cwd.resolve()))
+                self.assertIsNone(kwargs["stdin_text"])
+                if length > 12000:
+                    self.assertEqual(cmd[-3], "-f")
+                    self.assertFalse(Path(cmd[-2]).is_relative_to(cwd))
+                    self.assertEqual(Path(cmd[-2]).read_text(encoding="utf-8"), prompt)
+                else:
+                    self.assertEqual(cmd[-1], prompt)
+                return subprocess.CompletedProcess(cmd, 0, "\n".join(map(json.dumps, events)), "")
+
+            with patch("homobench.adapters.run_process", side_effect=fake):
+                call = OpenCodeAdapter("p/m", "high", read_only=readonly).run(self.root, prompt)
+            self.assertEqual(call.response, "answer", call.raw_error)
+            self.assertEqual((call.input_tokens, call.output_tokens, call.thinking_tokens, call.cache_read_tokens,
+                              call.reported_cost_usd), (11, 7, 3, 5, 0.02))
 
     def test_cost_includes_external_or_unknown(self):
         c = AgentCallResult(True, model=NODE["model"], input_tokens=10**6, output_tokens=10**6)
@@ -276,6 +475,27 @@ else:
                                        "--recipes", str(custom), "--out", str(self.run_file)]), 0)
         return bundle.pack_run(self.run_file, self.path, "Tester", "notes")
 
+    def test_timeout_partial_credit_roundtrip(self):
+        def timeout(cwd, prompt, timeout):
+            self.assertEqual(timeout, 900)
+            put(cwd / "src/modify.py", "value = 42\n")
+            return AgentCallResult(False, timed_out=True, model="p/m", backend="pi", harness="pi", external_quota=True)
+
+        with patch.object(PiAdapter, "run", side_effect=timeout):
+            report = run_recipe(self.code, load_recipe("pi-astra-high"))
+        self.assertEqual(report.score.pass_rate, 1 / 3)
+        self.assertEqual(report.score.cleanliness, 1)
+        self.assertTrue(report.score.timed_out)
+        self.assertEqual((report.score.passed_tests, report.score.total_tests), (1, 3))
+        write_results(self.run_file, [report], False)
+        self.assertIn("1/3 | Yes", self.run_file.with_suffix(".md").read_text(encoding="utf-8"))
+        data = bundle.pack_run(self.run_file, self.path, "Tester")
+        entry = bundle.regrade_bundle(self.path)["verified_entries"][0]
+        self.assertEqual(entry["score"], data["runs"][0]["claimed_score"])
+        data["runs"][0]["claimed_score"]["passed_tests"] = 3
+        bundle.write_json(self.path, data)
+        self.assertTrue(bundle.regrade_bundle(self.path)["tampered"])
+
     def test_non_utf8_run_is_display_only(self):
         doc = recipe("solo", ["code"])
         command = [sys.executable, "-c", "open('src/raw', 'wb').write(bytes([255])); print('done')"]
@@ -340,6 +560,22 @@ else:
                                            "failed_calls calls unified_diff case_results".split()))
             self.assertEqual(set(entry["calls"][0]), set(bundle.TRACE_FIELDS))
 
+    def test_legacy_bundle_derives_test_counts(self):
+        data = self.pack()
+        for row in data["runs"]:
+            row.pop("track_kind")
+            for key in ("timed_out", "passed_tests", "total_tests", "turing_fact_retention", "turing_anti_slop",
+                        "turing_meme_balance"):
+                row["claimed_score"].pop(key)
+            for call in row["calls"]:
+                call.pop("timed_out")
+                call.pop("reported_cost_usd")
+        bundle.write_json(self.path, data)
+        code, audit = bundle.regrade_bundle(self.path)["verified_entries"]
+        self.assertEqual((code["score"]["passed_tests"], code["score"]["total_tests"]), (3, 3))
+        self.assertFalse(code["score"]["timed_out"])
+        self.assertIsNone(audit["score"]["total_tests"])
+
     def test_tampered_claims_and_verdict(self):
         data = self.pack()
         for key in ("pass_rate", "cleanliness", "review_f1", "verdict"):
@@ -388,6 +624,7 @@ else:
             allocate.assert_not_called()
 
     def test_submit_posts_original_bytes_and_caps_before_upload(self):
+        self.enterContext(patch.object(Path, "home", return_value=self.root))
         self.path.write_bytes(b'{"data":1}\n')
         with patch("urllib.request.urlopen", return_value=io.BytesIO(b'{"trust_tier":"pending"}')) as post:
             response = bundle.submit_bundle(self.path, "https://example.invalid/")
@@ -400,3 +637,167 @@ else:
             with self.assertRaises(ValueError):
                 bundle.submit_bundle(self.path, "https://example.invalid/")
             post.assert_called_once()
+
+
+class TuringTests(TempTest):
+    def setUp(self):
+        super().setUp()
+        self.folder = self.root / "t6_homo_turing"
+        facts = [dict(id="lock", weight=3, any_keywords=["lockfile", "锁文件"]),
+                 dict(id="cache", weight=1, any_keywords=["缓存"])]
+        self.text = "LOCKFile 缓存 红茶"
+        scenes = []
+        for name in ("first", "second"):
+            scenes.append(dict(id=name, title=name, prompt=f"Write {name}", required_facts=facts,
+                               meme_keywords=["红茶", "暴论", "王道", "下北泽", "（悲）", "（喜）"],
+                               spam_keywords=["114514"], min_chars=5, max_chars=200))
+            put(self.folder / f"reference_responses/{name}.md", self.text)
+        self.data = dict(id=self.folder.name, title="Writing", kind="turing", description="Demo", scenes=scenes)
+        put(self.folder / "prompt.md", "Write naturally.")
+        put(self.folder / "track.json", json.dumps(self.data))
+        self.track = load_track(self.folder)
+
+    def test_schema_and_golden(self):
+        self.assertIn("2 golden", verify_track(self.track))
+        put(self.folder / "reference_responses/first.md", "值得注意的是")
+        with self.assertRaisesRegex(ValueError, "Golden response"):
+            verify_track(self.track)
+        for invalid in (dict(min_chars=-1), dict(max_chars=4), dict(id="second"), dict(meme_keywords="bad"),
+                        dict(required_facts=[]), dict(required_facts=[dict(id="a", weight=0, any_keywords=["a"])])):
+            data = deepcopy(self.data)
+            data["scenes"][0].update(invalid)
+            put(self.folder / "track.json", json.dumps(data))
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                load_track(self.folder)
+
+    def test_scoring(self):
+        def score(text):
+            return score_turing(self.track.scenes[:1], {"first": text})[0]
+
+        self.assertEqual(score(self.text).pass_rate, 1)
+        self.assertEqual(score("   ").pass_rate, 0)
+        self.assertEqual(score("   ").turing_anti_slop, 0)
+        self.assertEqual(score("LOCKfile 红茶").turing_fact_retention, 0.75)
+        self.assertEqual(score("锁文件及缓存").turing_meme_balance, 0.4)
+        self.assertEqual(score(" 红茶 ").turing_meme_balance, 0.75)
+        self.assertEqual(score(self.text + "114514" * 2).turing_meme_balance, 0.5)
+        self.assertEqual(score(self.text + "114514" * 5).turing_meme_balance, 0)
+        self.assertEqual(score(self.text + "暴论王道下北泽（悲）（喜）").turing_meme_balance, 0.85)
+        self.assertEqual(score("首先其次").turing_anti_slop, 1)
+        self.assertAlmostEqual(score("首先其次最后总而言之赋能" + "\n1. **" * 3 + "——" * 3).turing_anti_slop, 0.25)
+        self.assertEqual(score("抓手" * 9).turing_anti_slop, 0)
+        mixed, results = score_turing(self.track.scenes, {"first": self.text, "second": "锁文件 缓存"})
+        self.assertAlmostEqual(mixed.pass_rate, (1 + 0.85) / 2)
+        self.assertEqual(results[0].required_hits, ["lock", "cache"])
+
+    def test_read_only_topologies(self):
+        for topology in ("solo", "plan_code", "pipeline_review", "plan_zerg"):
+            spec = parse_recipe(recipe(topology, ["review"]))
+            barrier = threading.Barrier(2, timeout=3) if topology in ("pipeline_review", "plan_zerg") else None
+            seen = []
+
+            def respond(node, phase, cwd, prompt, timeout, mock, **kwargs):
+                self.assertTrue(kwargs["review"])
+                self.assertEqual(list(cwd.iterdir()), [])
+                seen.append((cwd, prompt))
+                if barrier:
+                    barrier.wait()
+                return AgentCallResult(True, response=self.text)
+
+            with patch("homobench.workflows._call", side_effect=respond):
+                report = run_recipe(self.track, spec)
+            self.assertEqual(report.score.pass_rate, 1)
+            self.assertEqual(len({item[0] for item in seen}), 2)
+            prompts = [item[1] for item in seen]
+            self.assertEqual(sorted(prompts) if barrier else prompts, ["Write naturally.\n\nWrite first",
+                                                                        "Write naturally.\n\nWrite second"])
+        with self.assertRaises(ValueError):
+            validate_compatibility(parse_recipe(recipe("dual_review", reviewers=2)), self.track)
+
+    def test_cli_offline_regrade_and_author(self):
+        self.enterContext(patch.object(bundle, "TRACKS_DIR", self.root))
+        self.enterContext(patch.object(cli, "TRACKS_DIR", self.root))
+        run_file, path = self.root / "run.json", self.root / "test.bundle.json"
+        message = dict(role="assistant", content=[dict(type="text", text=self.text)], usage=dict(cost=dict(total=0.25)))
+        proc = subprocess.CompletedProcess([], 0, json.dumps(dict(type="turn_end", message=message)), "")
+        with patch("homobench.adapters.run_process", return_value=proc) as run, redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["run", "--tracks", self.track.id, "--recipes", "pi-astra-high", "--timeout", "0",
+                                       "--out", str(run_file)]), 0)
+            self.assertIsNone(run.call_args.args[2])
+        fields = dict(author_github_login="demo", author_avatar_url="https://avatars.githubusercontent.com/u/1",
+                      author_profile_url="https://github.com/demo")
+        data = bundle.pack_run(run_file, path, "Demo", **fields)
+        self.assertEqual(data["runs"][0]["scene_responses"]["first"], self.text)
+        with patch("homobench.adapters.run_process", side_effect=AssertionError("agent called")):
+            board = bundle.build_leaderboard(path, self.root / "board.json")
+        entry = board["entries"][0]
+        self.assertEqual({k: entry[k] for k in fields}, fields)
+        self.assertEqual(entry["case_results"][0]["response"], self.text)
+        self.assertEqual(entry["case_results"][0]["anti_slop_score"], 1)
+        self.assertEqual(entry["case_results"][0]["score"], 1)
+        self.assertEqual(entry["score"]["estimated_total_usd"], 0.5)
+        self.assertEqual(entry["score"]["turing_fact_retention"], 1)
+        data["runs"][0]["scene_responses"]["first"] = "值得注意的是"
+        bundle.write_json(path, data)
+        self.assertTrue(bundle.regrade_bundle(path)["tampered"])
+
+
+class DiscoveryAndLoginTests(TempTest):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.object(Path, "home", return_value=self.root))
+
+    def test_detect_only_model_ids(self):
+        store = {"opencode-go": {"models": [{"id": "deepseek-v4-pro", "name": "not-public"}], "apiKey": "not-public"}}
+        put(self.root / ".pi/agent/models-store.json", json.dumps(store))
+        original = Path.read_text
+
+        def read(path, **kwargs):
+            self.assertNotEqual(path.name, "auth.json")
+            return original(path, **kwargs)
+
+        def probe(cmd, cwd, timeout):
+            output = "gemini-4-neon-high" if cmd[1] == "models" else "tool 1.2.3 not-public"
+            return subprocess.CompletedProcess(cmd, 0, output, "")
+
+        with patch("homobench.detect.shutil.which", side_effect=lambda cmd: cmd if cmd in ("agy", "pi") else None), \
+                patch("homobench.detect.run_process", side_effect=probe), patch.object(Path, "read_text", read), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["detect", "--json"]), 0)
+        self.assertNotIn("not-public", out.getvalue())
+        data = json.loads(out.getvalue())
+        self.assertEqual(data["harnesses"]["pi"]["version"], "1.2.3")
+        self.assertEqual(data["harnesses"]["pi"]["models"], ["opencode-go/deepseek-v4-pro"])
+        self.assertIn("pi-deepseek-v4-pro", data["recommended_recipes"])
+        self.assertIn("agy-neon-high", data["recommended_recipes"])
+        self.assertNotIn("pi-astra-high", data["recommended_recipes"])
+
+    def test_device_login_and_scoped_submit(self):
+        endpoint = "https://arena.invalid"
+        user = dict(github_login="demo", avatar_url="https://avatars.githubusercontent.com/u/1", profile_url="https://github.com/demo")
+        replies = [dict(device_code="private-device", user_code="demo-code", verification_uri="https://github.com/login/device",
+                        interval=1, expires_in=60), dict(status="pending"), dict(status="slow_down", interval=10),
+                   dict(status="authorized", token="test-bearer", user=user), {}, {}, {}]
+        with patch("urllib.request.urlopen", side_effect=[io.BytesIO(json.dumps(r).encode()) for r in replies]) as post, \
+                patch("homobench.auth.time.sleep") as sleep, redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["login", "--endpoint", endpoint + "/"]), 0)
+            self.assertEqual(sleep.call_args.args, (10,))
+            requests = [c.args[0] for c in post.call_args_list]
+            self.assertEqual(requests[0].full_url, endpoint + "/api/auth/device/start")
+            self.assertEqual(requests[-1].full_url, endpoint + "/api/auth/device/poll")
+            self.assertEqual(json.loads(requests[-1].data), {"device_code": "private-device"})
+            auth = self.root / ".homobench/auth.json"
+            if os.name == "posix":
+                self.assertEqual(auth.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(json.loads(auth.read_text(encoding="utf-8")),
+                             dict(endpoint=endpoint, token="test-bearer", github_login="demo",
+                                  github_avatar_url=user["avatar_url"], github_profile_url=user["profile_url"]))
+            path = self.root / "test.bundle.json"
+            put(path, "{}")
+            for url, args, expected in [(endpoint, [], "Bearer test-bearer"), (endpoint + ".other", [], None),
+                                        (endpoint, ["--token", "override"], "Bearer override")]:
+                self.assertEqual(cli.main(["submit", str(path), "--endpoint", url, *args]), 0)
+                self.assertEqual(post.call_args.args[0].get_header("Authorization"), expected)
+        self.assertIn("demo-code", out.getvalue())
+        self.assertNotIn("private-device", out.getvalue())
+        self.assertNotIn("test-bearer", out.getvalue())

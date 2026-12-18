@@ -1,10 +1,15 @@
 import {
+  EFFORT_ORDER,
   escapeHtml,
+  formatPassDisplay,
   formatPct,
   formatSeconds,
   formatUsd,
+  getEntryBaseModel,
+  getEntryEffort,
   getXValue,
   getYValue,
+  isTimedOut,
   shortTrackCode,
   trustLabel,
 } from './data.ts';
@@ -17,6 +22,9 @@ interface PlotPoint {
   cx: number;
   cy: number;
   isFrontier: boolean;
+  timedOut: boolean;
+  effort: string | null;
+  familyKey: string | null;
 }
 
 export interface ParetoRenderResult {
@@ -24,6 +32,8 @@ export interface ParetoRenderResult {
   plottedCount: number;
   excludedNullCostCount: number;
   excludedNullYCount: number;
+  timedOutCount: number;
+  effortFamilyCount: number;
 }
 
 const VIEW_W = 920;
@@ -87,6 +97,15 @@ function truncateLabel(text: string, maxLen = 22): string {
   return `${text.slice(0, maxLen - 1)}...`;
 }
 
+function shortEffortTag(effort: string): string {
+  if (effort === 'medium') return 'med';
+  return effort;
+}
+
+function effortRank(effort: string): number {
+  return (EFFORT_ORDER as readonly string[]).indexOf(effort);
+}
+
 function formatXTick(value: number, xAxis: XAxisMetric): string {
   if (xAxis === 'estimated_total_usd') {
     if (value === 0) return '$0';
@@ -107,6 +126,7 @@ export function renderParetoChart(
   const valid: Array<{ entry: LeaderboardEntry; xVal: number; yVal: number }> = [];
   let excludedNullCostCount = 0;
   let excludedNullYCount = 0;
+  let timedOutCount = 0;
 
   for (const entry of entries) {
     const xVal = getXValue(entry, xAxis);
@@ -119,6 +139,7 @@ export function renderParetoChart(
       excludedNullYCount++;
       continue;
     }
+    if (isTimedOut(entry)) timedOutCount++;
     valid.push({ entry, xVal, yVal });
   }
 
@@ -133,6 +154,8 @@ export function renderParetoChart(
       plottedCount: 0,
       excludedNullCostCount,
       excludedNullYCount,
+      timedOutCount,
+      effortFamilyCount: 0,
     };
   }
 
@@ -151,13 +174,79 @@ export function renderParetoChart(
     cx: scaleX(p.xVal),
     cy: scaleY(p.yVal),
     isFrontier: frontierIds.has(p.entry.entry_id),
+    timedOut: isTimedOut(p.entry),
+    effort: getEntryEffort(p.entry),
+    familyKey: null,
   }));
+
+  // Group solo effort-sweep ladders on single-track view only.
+  const effortFamilies: Array<{ key: string; points: PlotPoint[] }> = [];
+  if (!showTrackPrefix) {
+    const grouped = new Map<string, PlotPoint[]>();
+    for (const pt of points) {
+      if (pt.entry.topology !== 'solo') continue;
+      if (!pt.effort || effortRank(pt.effort) < 0) continue;
+      const baseModel = getEntryBaseModel(pt.entry);
+      if (!baseModel) continue;
+      const key = `${pt.entry.harnesses.join('+')}::${baseModel}`;
+      const list = grouped.get(key) ?? [];
+      list.push(pt);
+      grouped.set(key, list);
+    }
+    for (const [key, list] of grouped.entries()) {
+      const distinctEfforts = new Set(list.map((p) => p.effort!));
+      if (distinctEfforts.size < 2) continue;
+      list.sort((a, b) => {
+        const diff = effortRank(a.effort!) - effortRank(b.effort!);
+        if (diff !== 0) return diff;
+        if (Math.abs(a.xVal - b.xVal) > 1e-9) return a.xVal - b.xVal;
+        return a.yVal - b.yVal;
+      });
+      for (const pt of list) {
+        pt.familyKey = key;
+      }
+      effortFamilies.push({ key, points: list });
+    }
+  }
+
+  const selectedFamilyKey =
+    (selectedEntryId ? points.find((p) => p.entry.entry_id === selectedEntryId)?.familyKey : null) ??
+    null;
+
+  const trajectorySvgs: string[] = [];
+  const trajectoryLabelSvgs: string[] = [];
+  for (const fam of effortFamilies) {
+    const parts = [`M ${fam.points[0].cx.toFixed(1)} ${fam.points[0].cy.toFixed(1)}`];
+    for (let i = 1; i < fam.points.length; i++) {
+      parts.push(`L ${fam.points[i].cx.toFixed(1)} ${fam.points[i].cy.toFixed(1)}`);
+    }
+    const isActive = fam.key === selectedFamilyKey;
+    const tags = fam.points
+      .map((pt) => {
+        const nearRight = pt.cx > VIEW_W - PAD.right - 40;
+        const nearTop = pt.cy < PAD.top + 16;
+        const tx = nearRight ? pt.cx - 10 : pt.cx + 9;
+        const ty = nearTop ? pt.cy + 16 : pt.cy - 8;
+        const anchor = nearRight ? 'end' : 'start';
+        return `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" class="chart-effort-tag">${escapeHtml(shortEffortTag(pt.effort!))}</text>`;
+      })
+      .join('');
+    trajectorySvgs.push(
+      `<g class="chart-trajectory${isActive ? ' is-active' : ''}" data-family="${escapeHtml(fam.key)}" aria-hidden="true">
+        <path d="${parts.join(' ')}" fill="none" class="chart-trajectory-line" />
+      </g>`,
+    );
+    trajectoryLabelSvgs.push(
+      `<g class="chart-effort-labels${isActive ? ' is-active' : ''}" data-family="${escapeHtml(fam.key)}" aria-hidden="true">
+        ${tags}
+      </g>`,
+    );
+  }
 
   const frontierLinePts = points
     .filter((p) => p.isFrontier)
     .sort((a, b) => (a.cx !== b.cx ? a.cx - b.cx : a.cy - b.cy));
 
-  // Deduplicate exact x coordinates for clean polyline path
   const linePathCoords: Array<{ cx: number; cy: number }> = [];
   for (const pt of frontierLinePts) {
     const prev = linePathCoords[linePathCoords.length - 1];
@@ -168,7 +257,6 @@ export function renderParetoChart(
 
   let frontierPathD = '';
   if (linePathCoords.length > 0) {
-    // Extend dashed step-frontier nicely across the chart top-right to emphasize dominance.
     const parts = [`M ${linePathCoords[0].cx.toFixed(1)} ${linePathCoords[0].cy.toFixed(1)}`];
     for (let i = 1; i < linePathCoords.length; i++) {
       parts.push(`L ${linePathCoords[i].cx.toFixed(1)} ${linePathCoords[i].cy.toFixed(1)}`);
@@ -176,8 +264,6 @@ export function renderParetoChart(
     frontierPathD = parts.join(' ');
   }
 
-  // Subtle shaded dominance region above/left of frontier curve isn't meaningful in non-step,
-  // instead draw clean horizontal reference line at 100%.
   const yTicks = [0, 0.25, 0.5, 0.75, 1.0];
   const xTickCount = 5;
   const xTicks = Array.from({ length: xTickCount + 1 }, (_, idx) => (xMax / xTickCount) * idx);
@@ -188,7 +274,7 @@ export function renderParetoChart(
       const isCeiling = t === 1.0;
       return `
         <line x1="${PAD.left}" y1="${y}" x2="${VIEW_W - PAD.right}" y2="${y}"
-              stroke="${isCeiling ? '#CBD5E1' : '#E8ECF0'}" stroke-width="1" />
+              class="${isCeiling ? 'chart-grid-ceiling' : 'chart-grid-line'}" />
         <text x="${PAD.left - 10}" y="${(scaleY(t) + 4).toFixed(1)}"
               text-anchor="end" class="chart-tick">${Math.round(t * 100)}%</text>`;
     }),
@@ -196,17 +282,15 @@ export function renderParetoChart(
       const x = scaleX(t).toFixed(1);
       return `
         <line x1="${x}" y1="${PAD.top}" x2="${x}" y2="${PAD.top + PLOT_H}"
-              stroke="#F1F5F9" stroke-width="1" />
+              class="chart-grid-vert" />
         <text x="${x}" y="${PAD.top + PLOT_H + 20}"
               text-anchor="middle" class="chart-tick">${escapeHtml(formatXTick(t, xAxis))}</text>`;
     }),
   ].join('');
 
-  // Collision-aware label placement: score candidate boxes against ALL plotted dots AND placed labels.
   const labeledPoints = points
     .filter((p) => p.isFrontier || p.entry.entry_id === selectedEntryId)
     .sort((a, b) => {
-      // Place selected point first so it always secures its cleanest slot.
       const aSel = a.entry.entry_id === selectedEntryId ? 1 : 0;
       const bSel = b.entry.entry_id === selectedEntryId ? 1 : 0;
       if (aSel !== bSel) return bSel - aSel;
@@ -239,7 +323,6 @@ export function renderParetoChart(
     const estWidth = text.length * 7.2 + 12;
     const h = 17;
 
-    // Candidate offsets around the dot (prefer close, clean above/below/side positions)
     const candidates = [
       { dx: 12, dy: 4, anchor: 'start' as const, bias: 0 },
       { dx: 0, dy: -16, anchor: 'middle' as const, bias: 1 },
@@ -255,7 +338,13 @@ export function renderParetoChart(
       { dx: 0, dy: -28, anchor: 'middle' as const, bias: 13 },
     ];
 
-    let best: { lx: number; ly: number; anchor: 'start' | 'middle' | 'end'; box: { x: number; y: number; w: number; h: number }; score: number } | null = null;
+    let best: {
+      lx: number;
+      ly: number;
+      anchor: 'start' | 'middle' | 'end';
+      box: { x: number; y: number; w: number; h: number };
+      score: number;
+    } | null = null;
 
     for (const c of candidates) {
       const lx = pt.cx + c.dx;
@@ -267,13 +356,11 @@ export function renderParetoChart(
       const boxBottom = boxTop + h;
 
       let penalty = c.bias;
-      // Strongly penalize leaving chart plot bounds
       if (boxLeft < PAD.left + 2) penalty += (PAD.left + 2 - boxLeft) * 120;
       if (boxRight > VIEW_W - PAD.right - 2) penalty += (boxRight - (VIEW_W - PAD.right - 2)) * 120;
       if (boxTop < 4) penalty += (4 - boxTop) * 140;
       if (boxBottom > PAD.top + PLOT_H - 2) penalty += (boxBottom - (PAD.top + PLOT_H - 2)) * 140;
 
-      // Penalize overlapping ANY plotted dot (with 13px clearance for circle + halo)
       for (const other of points) {
         const dotR = other.entry.entry_id === selectedEntryId ? 15 : other.isFrontier ? 13 : 11;
         const area = rectOverlapArea(
@@ -289,9 +376,17 @@ export function renderParetoChart(
         if (area > 0) penalty += 2500 + area * 8;
       }
 
-      // Penalize overlapping previously placed labels
       for (const b of placedLabels) {
-        const area = rectOverlapArea(boxLeft - 4, boxTop - 2, boxRight + 4, boxBottom + 2, b.x, b.y, b.x + b.w, b.y + b.h);
+        const area = rectOverlapArea(
+          boxLeft - 4,
+          boxTop - 2,
+          boxRight + 4,
+          boxBottom + 2,
+          b.x,
+          b.y,
+          b.x + b.w,
+          b.y + b.h,
+        );
         if (area > 0) penalty += 4000 + area * 12;
       }
 
@@ -316,7 +411,6 @@ export function renderParetoChart(
     }
   }
 
-  // Draw non-frontier first so frontier/selected dots sit cleanly on top.
   const orderedDots = [...points].sort((a, b) => {
     const aScore = (a.entry.entry_id === selectedEntryId ? 4 : 0) + (a.isFrontier ? 2 : 0);
     const bScore = (b.entry.entry_id === selectedEntryId ? 4 : 0) + (b.isFrontier ? 2 : 0);
@@ -327,25 +421,34 @@ export function renderParetoChart(
     .map((pt) => {
       const isSelected = pt.entry.entry_id === selectedEntryId;
       const isFailed = pt.entry.failed_calls > 0;
-      const fill = isSelected ? '#1D4ED8' : pt.isFrontier ? '#D9381E' : isFailed ? '#94A3B8' : '#334155';
-      const stroke = isSelected ? '#FFFFFF' : '#FFFFFF';
-      const radius = isSelected ? 7.5 : pt.isFrontier ? 6.5 : 5;
-      const halo = isSelected
-        ? `<circle cx="${pt.cx.toFixed(1)}" cy="${pt.cy.toFixed(1)}" r="12" fill="#1D4ED8" fill-opacity="0.16" />`
+      const radius = isSelected ? 7.5 : pt.isFrontier ? 6.5 : pt.timedOut ? 6 : 5;
+      const stateClass = isSelected
+        ? 'is-selected'
         : pt.isFrontier
-          ? `<circle cx="${pt.cx.toFixed(1)}" cy="${pt.cy.toFixed(1)}" r="10.5" fill="#D9381E" fill-opacity="0.12" />`
+          ? 'is-frontier'
+          : isFailed
+            ? 'is-failed'
+            : 'is-other';
+      const timeoutClass = pt.timedOut ? ' is-timeout' : '';
+      const halo = isSelected
+        ? `<circle cx="${pt.cx.toFixed(1)}" cy="${pt.cy.toFixed(1)}" r="12.5" class="chart-halo is-selected" />`
+        : pt.isFrontier
+          ? `<circle cx="${pt.cx.toFixed(1)}" cy="${pt.cy.toFixed(1)}" r="10.5" class="chart-halo is-frontier" />`
           : '';
-      const ariaLabel = `${pt.entry.recipe_name} on ${shortTrackCode(pt.entry.track_id)}: ${formatPct(pt.yVal)} at ${
+      const timeoutNote = pt.timedOut ? ' (timeout partial)' : '';
+      const effortNote = pt.effort ? ` (${pt.effort} effort)` : '';
+      const ariaLabel = `${pt.entry.recipe_name}${effortNote} on ${shortTrackCode(pt.entry.track_id)}: ${formatPassDisplay(pt.entry)}${timeoutNote} at ${
         xAxis === 'wall_seconds' ? formatSeconds(pt.xVal) : formatUsd(pt.xVal)
       }`;
+      const familyAttr = pt.familyKey ? ` data-family="${escapeHtml(pt.familyKey)}"` : '';
       return `
         <g class="chart-node" tabindex="0" role="button"
-           data-entry-id="${escapeHtml(pt.entry.entry_id)}"
+           data-entry-id="${escapeHtml(pt.entry.entry_id)}"${familyAttr}
            aria-label="${escapeHtml(ariaLabel)}">
           ${halo}
           <circle cx="${pt.cx.toFixed(1)}" cy="${pt.cy.toFixed(1)}" r="14" fill="transparent" />
           <circle cx="${pt.cx.toFixed(1)}" cy="${pt.cy.toFixed(1)}" r="${radius}"
-                  fill="${fill}" stroke="${stroke}" stroke-width="2" class="chart-dot" />
+                  class="chart-dot ${stateClass}${timeoutClass}" />
         </g>`;
     })
     .join('');
@@ -361,16 +464,17 @@ export function renderParetoChart(
       <svg class="pareto-svg" viewBox="0 0 ${VIEW_W} ${VIEW_H}" role="img"
            aria-label="Pareto frontier scatter plot comparing ${escapeHtml(yLabel)} against ${escapeHtml(xLabel)}">
         ${gridSvg}
-        <line x1="${PAD.left}" y1="${PAD.top}" x2="${PAD.left}" y2="${PAD.top + PLOT_H}" stroke="#94A3B8" stroke-width="1" />
-        <line x1="${PAD.left}" y1="${PAD.top + PLOT_H}" x2="${VIEW_W - PAD.right}" y2="${PAD.top + PLOT_H}" stroke="#94A3B8" stroke-width="1" />
+        <line x1="${PAD.left}" y1="${PAD.top}" x2="${PAD.left}" y2="${PAD.top + PLOT_H}" class="chart-axis-line" />
+        <line x1="${PAD.left}" y1="${PAD.top + PLOT_H}" x2="${VIEW_W - PAD.right}" y2="${PAD.top + PLOT_H}" class="chart-axis-line" />
+        ${trajectorySvgs.join('')}
         ${
           frontierPathD
-            ? `<path d="${frontierPathD}" fill="none" stroke="#D9381E" stroke-width="1.75"
-                     stroke-dasharray="5 4" stroke-linejoin="round" stroke-linecap="round" opacity="0.88" />`
+            ? `<path d="${frontierPathD}" fill="none" class="chart-frontier-line" />`
             : ''
         }
         ${labelSvgs.join('')}
         ${dotsSvg}
+        ${trajectoryLabelSvgs.join('')}
         <text x="${PAD.left + PLOT_W / 2}" y="${VIEW_H - 12}" text-anchor="middle" class="chart-axis-title">
           ${escapeHtml(xLabel)}
         </text>
@@ -392,14 +496,20 @@ export function renderParetoChart(
     const secondaryMetric =
       e.track_kind === 'review'
         ? `F1 ${formatPct(e.score.review_f1)} / Recall ${formatPct(e.score.finding_recall)}`
-        : `Cleanliness ${formatPct(e.score.cleanliness)}`;
+        : e.track_kind === 'turing'
+          ? `Anti-slop ${formatPct(e.score.turing_anti_slop)}`
+          : `Cleanliness ${formatPct(e.score.cleanliness)}`;
     const frontierNote = pt.isFrontier ? ' · Pareto optimal' : '';
+    const effortPart = pt.effort ? ` · ${escapeHtml(pt.effort)}` : '';
+    const timeoutNote = pt.timedOut ? ' (timeout)' : '';
+    const primaryScoreText =
+      yAxis === 'review_f1' ? formatPct(pt.yVal) : `${formatPassDisplay(e)}${timeoutNote}`;
     tooltip.innerHTML = `
       <div class="tt-title">${escapeHtml(e.recipe_name)}</div>
-      <div class="tt-sub">${escapeHtml(shortTrackCode(e.track_id))} · ${escapeHtml(e.harnesses.join(' + '))} · ${escapeHtml(trustLabel(e.trust_tier))}${frontierNote}</div>
+      <div class="tt-sub">${escapeHtml(shortTrackCode(e.track_id))} · ${escapeHtml(e.harnesses.join(' + '))}${effortPart} · ${escapeHtml(trustLabel(e.trust_tier))}${frontierNote}</div>
       <div class="tt-models">${escapeHtml(e.models.join(', '))}</div>
       <div class="tt-metrics">
-        <span>${escapeHtml(yLabel)}: <strong>${formatPct(pt.yVal)}</strong></span>
+        <span>${escapeHtml(yLabel)}: <strong>${escapeHtml(primaryScoreText)}</strong></span>
         <span>Wall: <strong>${formatSeconds(e.score.wall_seconds)}</strong></span>
         <span>Total USD: <strong>${formatUsd(e.score.estimated_total_usd)}</strong></span>
         <span>${escapeHtml(secondaryMetric)}</span>
@@ -411,7 +521,7 @@ export function renderParetoChart(
     const xPx = (pt.cx / VIEW_W) * stageRect.width;
     const yPx = (pt.cy / VIEW_H) * stageRect.height;
 
-    const tipWidth = tooltip.offsetWidth || 250;
+    const tipWidth = tooltip.offsetWidth || 260;
     const tipHeight = tooltip.offsetHeight || 110;
     let left = xPx + 14;
     if (left + tipWidth > stageRect.width - 8) {
@@ -429,15 +539,34 @@ export function renderParetoChart(
     tooltip.hidden = true;
   };
 
+  const setActiveTrajectory = (familyKey: string | null): void => {
+    container
+      .querySelectorAll<SVGGElement>('.chart-trajectory, .chart-effort-labels')
+      .forEach((g) => {
+        g.classList.toggle('is-active', familyKey !== null && g.dataset.family === familyKey);
+      });
+  };
+
   container.querySelectorAll<SVGGElement>('.chart-node').forEach((node) => {
     const id = node.dataset.entryId ?? '';
     const pt = entryMap.get(id);
     if (!pt) return;
 
-    node.addEventListener('pointerenter', () => showTooltip(pt));
-    node.addEventListener('pointerleave', hideTooltip);
-    node.addEventListener('focus', () => showTooltip(pt));
-    node.addEventListener('blur', hideTooltip);
+    const onEnter = (): void => {
+      showTooltip(pt);
+      if (pt.familyKey) {
+        setActiveTrajectory(pt.familyKey);
+      }
+    };
+    const onLeave = (): void => {
+      hideTooltip();
+      setActiveTrajectory(selectedFamilyKey);
+    };
+
+    node.addEventListener('pointerenter', onEnter);
+    node.addEventListener('pointerleave', onLeave);
+    node.addEventListener('focus', onEnter);
+    node.addEventListener('blur', onLeave);
     node.addEventListener('click', () => onSelect(pt.entry));
     node.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' || ev.key === ' ') {
@@ -452,5 +581,7 @@ export function renderParetoChart(
     plottedCount: points.length,
     excludedNullCostCount,
     excludedNullYCount,
+    timedOutCount,
+    effortFamilyCount: effortFamilies.length,
   };
 }

@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "pi-minimax-m4",
+  "name": "Pi MiniMax M4 High",
+  "author": "HomoBench Official",
+  "description": "Solo MiniMax M4 at high effort via Pi.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "pi", "model": "opencode-go/minimax-m4", "effort": "high" }
+  },
+  "reviewers": []
+}

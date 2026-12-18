@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "id": "cross-neon-plan-deepseek-code-astra-review",
+  "name": "Neon Plan + DeepSeek V4 Pro Code + Astra Review",
+  "author": "HomoBench Official",
+  "description": "Antigravity Neon High plans, Pi DeepSeek V4 Pro implements, Pi Astra XHigh reviews.",
+  "topology": "pipeline_review",
+  "nodes": {
+    "scout": { "harness": "agy", "model": "gemini-helium-medium" },
+    "plan": { "harness": "agy", "model": "gemini-4-neon-high" },
+    "code": { "harness": "pi", "model": "opencode-go/deepseek-v4-pro", "effort": "high" },
+    "review": { "harness": "pi", "model": "openai-codex/gpt-6.3-astra", "effort": "xhigh" },
+    "rework": { "harness": "pi", "model": "opencode-go/deepseek-v4-pro", "effort": "high" }
+  },
+  "reviewers": [
+    { "harness": "pi", "model": "openai-codex/gpt-6.3-astra", "effort": "xhigh" }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "pi-deepseek-v4-pro",
+  "name": "Pi DeepSeek V4 Pro High",
+  "author": "HomoBench Official",
+  "description": "Solo DeepSeek V4 Pro at high effort via Pi.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "pi", "model": "opencode-go/deepseek-v4-pro", "effort": "high" }
+  },
+  "reviewers": []
+}

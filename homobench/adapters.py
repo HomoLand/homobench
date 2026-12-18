@@ -1,6 +1,7 @@
 """Agent transports. A returned call never owns a still-running subprocess."""
 
 import json
+import math
 import os
 import re
 import shutil
@@ -17,7 +18,7 @@ ASTRA_SCRIPT = r"C:\Users\Sajo\.gemini\config\skills\tech-lead-orchestration\scr
 ASTRA_MODEL = "gpt-6.3-astra"
 
 
-def run_process(cmd: list[str], cwd: Path, timeout: float, *, env=None,
+def run_process(cmd: list[str], cwd: Path, timeout: float | None, *, env=None,
                 stdin_text: str | None = None) -> subprocess.CompletedProcess:
     group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
              else {"start_new_session": True})
@@ -31,7 +32,7 @@ def run_process(cmd: list[str], cwd: Path, timeout: float, *, env=None,
         stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **group,
     ) as proc:
         try:
-            out, err = proc.communicate(input=stdin_text, timeout=timeout)
+            out, err = proc.communicate(input=stdin_text, timeout=timeout or None)
         except BaseException:
             # Also reap children if the caller interrupts a run with Ctrl+C.
             try:
@@ -77,30 +78,93 @@ def _tokens(data: dict) -> dict[str, int | None]:
         return None
 
     return {
-        "input_tokens": count("input_tokens", "inputTokens", "promptTokenCount", "prompt_tokens"),
-        "output_tokens": count("output_tokens", "outputTokens", "candidatesTokenCount", "completion_tokens"),
-        "thinking_tokens": count("thinking_tokens", "thinkingTokens", "thoughtsTokenCount", "reasoning_tokens"),
+        "input_tokens": count("input_tokens", "inputTokens", "promptTokenCount", "prompt_tokens", "input"),
+        "output_tokens": count("output_tokens", "outputTokens", "candidatesTokenCount", "completion_tokens", "output"),
+        "thinking_tokens": count("thinking_tokens", "thinkingTokens", "thoughtsTokenCount", "reasoning_tokens", "reasoning"),
         "cache_read_tokens": count("cache_read_tokens", "cache_read_input_tokens", "cacheReadTokens",
-                                   "cachedContentTokenCount", "cached_tokens"),
+                                   "cachedContentTokenCount", "cached_tokens", "cacheRead"),
     }
 
 
-def _opencode_output(output: str) -> dict:
-    # opencode run --format json emits a stream of events, not a single JSON object.
-    chunks = []
-    for line in output.splitlines():
+def _events(output: str):
+    for line in output.lstrip("\ufeff").split("\n"):
         if not line.strip():
             continue
         event = json.loads(line)
         if not isinstance(event, dict):
-            raise ValueError("Invalid opencode event")
+            raise ValueError("Invalid JSON event")
         if event.get("type") == "error":
             raise ValueError(str(event.get("error")))
+        yield event
+
+
+def _usage_totals(steps: list[dict]) -> dict:
+    # Never present a partial dollar sum as the exact price of a multi-turn call.
+    totals = {}
+    costs = []
+    for usage in steps:
+        for key, count in _tokens(usage).items():
+            if count is not None:
+                totals[key] = totals.get(key, 0) + count
+        cost = usage.get("cost")
+        if isinstance(cost, dict):
+            cost = cost.get("total")
+        if type(cost) in (float, int) and math.isfinite(cost) and cost >= 0:
+            costs.append(cost)
+    if costs and len(costs) == len(steps):
+        totals["reported_cost_usd"] = sum(costs)
+    return totals
+
+
+def _pi_output(output: str) -> dict:
+    response = ""
+    turns = []
+    error = None
+    for event in _events(output):
+        if event.get("type") not in ("message_end", "turn_end"):
+            continue
+        message = event.get("message") or {}
+        if event["type"] == "turn_end":
+            turns.append(message.get("usage") or event.get("usage") or {})
+        if message.get("role") == "assistant":
+            if message.get("stopReason") == "error" or message.get("errorMessage"):
+                error = message.get("errorMessage") or "Pi assistant error"
+            else:
+                error = None
+            response = "".join(part["text"] for part in message.get("content", [])
+                               if isinstance(part, dict) and part.get("type") == "text")
+    data = {"response": response, **_usage_totals(turns)}
+    if error:
+        data["error"] = error
+    return data
+
+
+def _opencode_output(output: str) -> dict:
+    chunks, steps = [], []
+    final = summary = None
+    for event in _events(output):
+        part = event.get("part") or event
         if event.get("type") == "text":
-            chunks.append(event["part"]["text"])
-        elif "result" in event or "response" in event:
-            return event
-    return {"response": "".join(chunks)}
+            chunks.append(part["text"])
+        if "result" in event or "response" in event:
+            final = event.get("response") or event.get("result")
+        if event.get("is_error") or event.get("error"):
+            raise ValueError("OpenCode reported an error")
+        tokens = part.get("tokens") or part.get("usage") or event.get("usage")
+        step_finished = event.get("type") in ("step_finish", "step-finish")
+        if not tokens and not step_finished:
+            continue
+        usage = dict(tokens or {})
+        if isinstance(usage.get("cache"), dict):
+            usage["cacheRead"] = usage["cache"].get("read")
+        if "cost" in part or "cost" in event:
+            usage["cost"] = part.get("cost", event.get("cost"))
+        if step_finished:
+            steps.append(usage)
+        else:
+            summary = usage
+    # Some versions also emit a cumulative summary; don't bill it twice.
+    return {"response": final or "".join(chunks), **_usage_totals(steps or [summary or {}])}
 
 
 def _invoke(cmd, cwd, timeout, model, backend, output_file=None, *, effort=None, stdin_text=None) -> AgentCallResult:
@@ -109,10 +173,11 @@ def _invoke(cmd, cwd, timeout, model, backend, output_file=None, *, effort=None,
                            external_quota=ADAPTERS[backend].external_quota)
     try:
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PWD=str(cwd.resolve()))
-        proc = run_process(cmd, cwd, timeout, env=env, stdin_text=stdin_text)
-        if backend == "opencode":
-            data = _opencode_output(proc.stdout)
-        elif backend in ("pi", "shell", "codex"):
+        proc = run_process(cmd, cwd, timeout or None, env=env, stdin_text=stdin_text)
+        if backend in ("pi", "opencode"):
+            data = _pi_output(proc.stdout) if backend == "pi" else _opencode_output(proc.stdout)
+            call.reported_cost_usd = data.get("reported_cost_usd")
+        elif backend in ("shell", "codex"):
             data = {"response": proc.stdout}
         else:
             try:
@@ -138,7 +203,7 @@ def _invoke(cmd, cwd, timeout, model, backend, output_file=None, *, effort=None,
     except subprocess.TimeoutExpired:
         call.timed_out = True
         call.raw_error = f"Timeout after {timeout}s"
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
         call.raw_error = str(error)
     call.duration_seconds = perf_counter() - start
     return call
@@ -147,7 +212,8 @@ def _invoke(cmd, cwd, timeout, model, backend, output_file=None, *, effort=None,
 MANAGED_FLAGS = ("--model", "-m", "--cwd", "-C", "--output", "-o", "--prompt", "-p", "--sandbox", "-s",
                  "--dangerously-skip-permissions", "--permission-mode", "--ephemeral", "--add-dir", "--tools",
                  "--no-guard", "--skip-git-repo-check", "--thinking", "--effort", "--format", "--full-auto",
-                 "--no-session", "--print-timeout", "--disable-slash-commands", "--config", "-c")
+                 "--no-session", "--print-timeout", "--disable-slash-commands", "--config", "-c",
+                 "--mode", "--variant", "--auto", "--dir", "--file", "-f")
 
 
 def _guard_args(args):
@@ -176,8 +242,9 @@ class AgyAdapter:
         self.effort = self.model_effort(model, effort)
         self.extra_args = extra_args
 
-    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
         exe = shutil.which("agy") or "agy"
+        timeout = timeout or 0
         if len(prompt) <= self.MAX_INLINE_PROMPT:
             cmd = [exe, "-p", prompt, "--model", self.model,
                    "--dangerously-skip-permissions", "--disable-slash-commands",
@@ -205,7 +272,7 @@ class AstraAdapter:
         self.model = model
         self.extra_args = extra_args
 
-    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
         with temporary_dir("hb_astra_") as artifacts:
             source = artifacts / "prompt.txt"
             target = artifacts / "response.txt"
@@ -219,7 +286,7 @@ class AstraAdapter:
             return _invoke([*cmd, *self.extra_args], cwd, timeout, self.model, "astra", target, effort=self.effort)
 
 
-class _StdinAdapter:
+class _CLIAdapter:
     effort_mode = None
     external_quota = True
     harness: str
@@ -231,54 +298,75 @@ class _StdinAdapter:
         self.model, self.effort = model, effort
         self.read_only, self.extra_args = read_only, extra_args
 
-    def _run(self, cmd, cwd, prompt, timeout, output_file=None):
+    def _run(self, cmd, cwd, prompt, timeout, output_file=None, *, tail=()):
         cmd[0] = shutil.which(cmd[0]) or cmd[0]
-        return _invoke([*cmd, *self.extra_args], cwd, timeout, self.model, self.harness,
+        return _invoke([*cmd, *self.extra_args, *tail], cwd, timeout, self.model, self.harness,
                        output_file, effort=self.effort, stdin_text=prompt)
 
 
-class PiAdapter(_StdinAdapter):
+class PiAdapter(_CLIAdapter):
     harness = "pi"
     effort_mode = "flag"
 
-    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
-        cmd = ["pi", "-p", "--no-session", "--model", self.model]
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
+        cmd = ["pi", "--mode", "json", "-p", "--no-session", "--model", self.model]
         if self.effort:
             cmd.extend(["--thinking", self.effort])
         if self.read_only:
             cmd.extend(["--tools", "read,grep,find,ls"])
-        return self._run(cmd, cwd, prompt, timeout)
+        with temporary_dir("hb_pi_") as artifacts:
+            source = artifacts / "prompt.md"
+            source.write_text(prompt, encoding="utf-8", newline="")
+            tail = (f"@{source}", "Follow the instructions in the attached file strictly.")
+            return self._run(cmd, cwd, None, timeout, tail=tail)
 
 
-class CodexAdapter(_StdinAdapter):
+class CodexAdapter(_CLIAdapter):
     harness = "codex"
+    effort_mode = "config"
 
-    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
         with temporary_dir("hb_codex_") as artifacts:
             target = artifacts / "response.txt"
             cmd = ["codex", "exec", "-C", str(cwd.resolve()), "--model", self.model,
                    "--ephemeral", "--output-last-message", str(target)]
+            if self.effort:
+                cmd.extend(["-c", f"model_reasoning_effort={json.dumps(self.effort)}"])
             if self.read_only or not (cwd / ".git").exists():
                 cmd.extend(["-s", "read-only", "--skip-git-repo-check"])
             else:
-                cmd.append("--full-auto")
-            return self._run(cmd, cwd, prompt, timeout, target)
+                # On Windows, codex's workspace-write restricted user writes new files with
+                # an unreadable sandbox DACL; use danger-full-access inside HomoBench's isolated temp dir.
+                cmd.extend(["-s", "danger-full-access" if os.name == "nt" else "workspace-write"])
+            return self._run(cmd, cwd, prompt, timeout, target, tail=("-",))
 
 
-class ClaudeCodeAdapter(_StdinAdapter):
+class ClaudeCodeAdapter(_CLIAdapter):
     harness = "claude-code"
 
-    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
         cmd = ["claude", "-p", "--model", self.model, "--output-format", "json"]
         cmd.extend(["--permission-mode", "plan"] if self.read_only else ["--dangerously-skip-permissions"])
         return self._run(cmd, cwd, prompt, timeout)
 
 
-class OpenCodeAdapter(_StdinAdapter):
+class OpenCodeAdapter(_CLIAdapter):
     harness = "opencode"
+    effort_mode = "variant"
 
-    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
-        return self._run(["opencode", "run", "--model", self.model, "--format", "json"], cwd, prompt, timeout)
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
+        cmd = ["opencode", "run", "--model", self.model, "--format", "json"]
+        if self.effort:
+            cmd.extend(["--variant", self.effort])
+        if not self.read_only:
+            cmd.append("--auto")
+        cmd.extend(["--dir", str(cwd.resolve())])
+        if len(prompt) <= 12000:
+            return self._run(cmd, cwd, None, timeout, tail=(prompt,))
+        with temporary_dir("hb_opencode_") as artifacts:
+            source = artifacts / "prompt.md"
+            source.write_text(prompt, encoding="utf-8", newline="")
+            return self._run(cmd, cwd, None, timeout, tail=("-f", str(source), "Follow the attached prompt file strictly."))
 
 
 class ShellAdapter:
@@ -302,7 +390,7 @@ class ShellAdapter:
         self.command_template, self.extra_args = command_template, extra_args
         self.model, self.effort = model, effort
 
-    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
         with temporary_dir("hb_shell_") as artifacts:
             source, target = artifacts / "prompt.txt", artifacts / "response.txt"
             source.write_text(prompt, encoding="utf-8", newline="")
@@ -327,7 +415,7 @@ class MockAdapter:
         self.fail = fail
         self.violation = violation
 
-    def run(self, cwd: Path, prompt: str, timeout: float = 240) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
         if self.edits:
             selected = {p for p in self.edits.all_changed_paths
                         if not self.allowed_paths or matches(p, self.allowed_paths)}

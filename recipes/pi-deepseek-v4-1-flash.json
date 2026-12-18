@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "pi-deepseek-v4-1-flash",
+  "name": "Pi DeepSeek V4.1 Flash High",
+  "author": "HomoBench Official",
+  "description": "Solo DeepSeek V4.1 Flash at high effort via Pi.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "pi", "model": "opencode-go/deepseek-v4.1-flash", "effort": "high" }
+  },
+  "reviewers": []
+}

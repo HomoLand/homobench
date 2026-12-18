@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "agy-opus-5-5-low",
+  "name": "Antigravity Opus 5.5 Low",
+  "author": "HomoBench Official",
+  "description": "Solo Opus 5.5 at low effort via Antigravity.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "agy", "model": "claude-opus-5-5-low" }
+  },
+  "reviewers": []
+}

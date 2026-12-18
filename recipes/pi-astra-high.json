@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "pi-astra-high",
+  "name": "Pi Astra High",
+  "author": "HomoBench Official",
+  "description": "Solo Astra at high effort via Pi.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "pi", "model": "openai-codex/gpt-6.3-astra", "effort": "high" }
+  },
+  "reviewers": []
+}

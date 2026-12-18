@@ -31,6 +31,14 @@ const { default: worker } = await import("../src/index.ts");
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const INIT_SQL = readFileSync(join(__dirname, "../migrations/0001_init.sql"), "utf8");
+const MIGRATION_0002_SQL = readFileSync(
+  join(__dirname, "../migrations/0002_auth_and_arena.sql"),
+  "utf8",
+);
+const MIGRATION_0003_SQL = readFileSync(
+  join(__dirname, "../migrations/0003_blob_fallback.sql"),
+  "utf8",
+);
 
 class MockD1Statement {
   constructor(db, sql, params = []) {
@@ -70,6 +78,8 @@ class MockD1Database {
   constructor() {
     this.db = new DatabaseSync(":memory:");
     this.db.exec(INIT_SQL);
+    this.db.exec(MIGRATION_0002_SQL);
+    this.db.exec(MIGRATION_0003_SQL);
   }
 
   prepare(sql) {
@@ -353,6 +363,7 @@ describe("HomoBench Arena Worker API", () => {
       BUNDLES: new MockR2Bucket(),
       ASSETS: createMockAssets(makeBaseLeaderboard()),
       ADMIN_VERIFY_TOKEN: "super-secret-ci-token-123456",
+      ALLOW_UNAUTHENTICATED_DEV: "true",
     };
     ctx = createExecutionContext();
   });
@@ -367,7 +378,7 @@ describe("HomoBench Arena Worker API", () => {
     assert.equal(healthRes.headers.get("Access-Control-Allow-Origin"), "*");
     const healthJson = await healthRes.json();
     assert.equal(healthJson.ok, true);
-    assert.equal(healthJson.service, "homobench-arena");
+    assert.equal(healthJson.service, "homobench");
 
     const optionsRes = await worker.fetch(
       new Request("https://arena.example/api/submissions", { method: "OPTIONS" }),
@@ -954,5 +965,771 @@ describe("HomoBench Arena Worker API", () => {
     );
     const board = await boardRes.json();
     assert.equal(board.entries.some((e) => e.submission_id === submission_id), false);
+  });
+});
+
+function extractSetCookies(response) {
+  if (typeof response.headers.getSetCookie === "function") {
+    return response.headers.getSetCookie();
+  }
+  const combined = response.headers.get("Set-Cookie");
+  return combined ? [combined] : [];
+}
+
+function cookiePairFromSetCookies(setCookies, name) {
+  for (const header of setCookies) {
+    const firstPart = header.split(";")[0]?.trim() ?? "";
+    if (firstPart.startsWith(`${name}=`)) {
+      return firstPart;
+    }
+  }
+  return null;
+}
+
+describe("HomoBench Arena Worker v0.3 (Auth, Tea, Turing)", () => {
+  let env;
+  let ctx;
+
+  beforeEach(() => {
+    env = {
+      DB: new MockD1Database(),
+      BUNDLES: new MockR2Bucket(),
+      ASSETS: createMockAssets(makeBaseLeaderboard()),
+      ADMIN_VERIFY_TOKEN: "super-secret-ci-token-123456",
+      GITHUB_CLIENT_ID: "Iv1.testclientid123",
+      GITHUB_CLIENT_SECRET: "test-github-client-secret",
+      SESSION_SECRET: "test-session-secret-0123456789abcdef",
+    };
+    ctx = createExecutionContext();
+  });
+
+  it("completes GitHub Web OAuth flow, /api/auth/me, CSRF guard, and /api/auth/logout", async () => {
+    // 1. Unconfigured OAuth returns 503 cleanly
+    const unconfEnv = {
+      ...env,
+      GITHUB_CLIENT_ID: undefined,
+      GITHUB_CLIENT_SECRET: undefined,
+      SESSION_SECRET: undefined,
+    };
+    const unconfRes = await worker.fetch(
+      new Request("https://arena.example/api/auth/github/login"),
+      unconfEnv,
+      ctx,
+    );
+    assert.equal(unconfRes.status, 503);
+    const unconfMe = await (
+      await worker.fetch(new Request("https://arena.example/api/auth/me"), unconfEnv, ctx)
+    ).json();
+    assert.equal(unconfMe.authenticated, false);
+    assert.equal(unconfMe.oauth_configured, false);
+
+    // 2. Login redirects to GitHub with signed HttpOnly state cookie
+    const loginRes = await worker.fetch(
+      new Request("https://arena.example/api/auth/github/login"),
+      env,
+      ctx,
+    );
+    assert.equal(loginRes.status, 302);
+    const location = new URL(loginRes.headers.get("Location"));
+    assert.equal(location.origin + location.pathname, "https://github.com/login/oauth/authorize");
+    assert.equal(location.searchParams.get("client_id"), env.GITHUB_CLIENT_ID);
+    const stateParam = location.searchParams.get("state");
+    assert.ok(stateParam);
+    const loginCookies = extractSetCookies(loginRes);
+    const stateCookie = cookiePairFromSetCookies(loginCookies, "homobench_oauth_state");
+    assert.ok(stateCookie);
+    assert.ok(loginCookies.some((c) => /HttpOnly/i.test(c) && /SameSite=Lax/i.test(c) && /Secure/i.test(c)));
+
+    // 3. Mismatched CSRF state is rejected with 400
+    const badStateRes = await worker.fetch(
+      new Request("https://arena.example/api/auth/github/callback?code=ghcode&state=wrongstate", {
+        headers: { Cookie: stateCookie },
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(badStateRes.status, 400);
+
+    // 4. Valid callback exchanges code, fetches /user, upserts D1 users, sets session cookie
+    const fetchCalls = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      fetchCalls.push({ url: target, headers: new Headers(init?.headers) });
+      if (target === "https://github.com/login/oauth/access_token") {
+        return new Response(JSON.stringify({ access_token: "gho_web_token_abc" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target === "https://api.github.com/user") {
+        assert.equal(new Headers(init?.headers).get("User-Agent"), "homobench-arena/0.3");
+        return new Response(
+          JSON.stringify({
+            id: 114514,
+            login: "ShimokitaDev",
+            avatar_url: "https://avatars.githubusercontent.com/u/114514?v=4",
+            html_url: "https://github.com/ShimokitaDev",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${target}`);
+    };
+
+    try {
+      const callbackRes = await worker.fetch(
+        new Request(
+          `https://arena.example/api/auth/github/callback?code=ghcode_ok&state=${encodeURIComponent(stateParam)}`,
+          { headers: { Cookie: stateCookie } },
+        ),
+        env,
+        ctx,
+      );
+      assert.equal(callbackRes.status, 302);
+      assert.equal(callbackRes.headers.get("Location"), "/");
+      const callbackCookies = extractSetCookies(callbackRes);
+      const sessionCookie = cookiePairFromSetCookies(callbackCookies, "homobench_session");
+      assert.ok(sessionCookie);
+
+      // Verify user row persisted in D1
+      const userRow = await env.DB.prepare("SELECT * FROM users WHERE github_id = ?")
+        .bind("114514")
+        .first();
+      assert.equal(userRow.github_login, "ShimokitaDev");
+
+      // /api/auth/me returns authenticated user
+      const meRes = await worker.fetch(
+        new Request("https://arena.example/api/auth/me", {
+          headers: { Cookie: sessionCookie },
+        }),
+        env,
+        ctx,
+      );
+      assert.equal(meRes.status, 200);
+      const meJson = await meRes.json();
+      assert.equal(meJson.authenticated, true);
+      assert.equal(meJson.oauth_configured, true);
+      assert.equal(meJson.user.github_login, "ShimokitaDev");
+      assert.equal(meJson.user.profile_url, "https://github.com/ShimokitaDev");
+
+      // /api/auth/logout clears session cookie
+      const logoutRes = await worker.fetch(
+        new Request("https://arena.example/api/auth/logout", { method: "POST" }),
+        env,
+        ctx,
+      );
+      assert.equal(logoutRes.status, 200);
+      const logoutCookies = extractSetCookies(logoutRes);
+      assert.ok(logoutCookies.some((c) => /homobench_session=/.test(c) && /Max-Age=0/.test(c)));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("handles CLI Device Flow and enforces GitHub author stamping on POST /api/submissions", async () => {
+    const originalFetch = globalThis.fetch;
+    let pollStep = 0;
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target === "https://github.com/login/device/code") {
+        return new Response(
+          JSON.stringify({
+            device_code: "dev_code_xyz",
+            user_code: "ABCD-1234",
+            verification_uri: "https://github.com/login/device",
+            expires_in: 900,
+            interval: 5,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (target === "https://github.com/login/oauth/access_token") {
+        pollStep += 1;
+        if (pollStep === 1) {
+          return new Response(JSON.stringify({ error: "authorization_pending" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (pollStep === 2) {
+          return new Response(JSON.stringify({ error: "slow_down", interval: 10 }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ access_token: "gho_cli_token_999" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target === "https://api.github.com/user") {
+        assert.equal(new Headers(init?.headers).get("User-Agent"), "homobench-arena/0.3");
+        return new Response(
+          JSON.stringify({
+            id: 424242,
+            login: "TeaMaster",
+            avatar_url: "https://avatars.githubusercontent.com/u/424242?v=4",
+            html_url: "https://github.com/TeaMaster",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${target}`);
+    };
+
+    try {
+      // 1. Device start
+      const startRes = await worker.fetch(
+        new Request("https://arena.example/api/auth/device/start", { method: "POST" }),
+        env,
+        ctx,
+      );
+      assert.equal(startRes.status, 200);
+      const startJson = await startRes.json();
+      assert.equal(startJson.user_code, "ABCD-1234");
+      assert.equal(startJson.device_code, "dev_code_xyz");
+
+      // 2. Poll pending -> slow_down -> authorized
+      const pendingJson = await (
+        await worker.fetch(
+          new Request("https://arena.example/api/auth/device/poll", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ device_code: "dev_code_xyz" }),
+          }),
+          env,
+          ctx,
+        )
+      ).json();
+      assert.equal(pendingJson.status, "pending");
+
+      const slowJson = await (
+        await worker.fetch(
+          new Request("https://arena.example/api/auth/device/poll", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ device_code: "dev_code_xyz" }),
+          }),
+          env,
+          ctx,
+        )
+      ).json();
+      assert.equal(slowJson.status, "slow_down");
+
+      const authRes = await worker.fetch(
+        new Request("https://arena.example/api/auth/device/poll", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ device_code: "dev_code_xyz" }),
+        }),
+        env,
+        ctx,
+      );
+      assert.equal(authRes.status, 200);
+      const authJson = await authRes.json();
+      assert.equal(authJson.status, "authorized");
+      assert.ok(authJson.token);
+      assert.equal(authJson.user.github_login, "TeaMaster");
+
+      // 3. Unauthenticated submission MUST be rejected with 401 when OAuth is configured
+      const forgedBundle = makeValidBundle({ author: "EvilForger" });
+      forgedBundle.runs[0].claimed_score.passed_tests = 24;
+      forgedBundle.runs[0].claimed_score.total_tests = 32;
+      forgedBundle.runs[0].claimed_score.timed_out = true;
+
+      const unauthSubRes = await worker.fetch(
+        new Request("https://arena.example/api/submissions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(forgedBundle),
+        }),
+        env,
+        ctx,
+      );
+      assert.equal(unauthSubRes.status, 401);
+      const unauthErr = await unauthSubRes.json();
+      assert.match(unauthErr.error, /homobench login/);
+
+      // 4. REQUIRE_GITHUB_AUTH=true also blocks even when CLIENT_ID is unset
+      const forceAuthRes = await worker.fetch(
+        new Request("https://arena.example/api/submissions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(forgedBundle),
+        }),
+        { ...env, GITHUB_CLIENT_ID: undefined, REQUIRE_GITHUB_AUTH: "true" },
+        ctx,
+      );
+      assert.equal(forceAuthRes.status, 401);
+
+      // 5. Authenticated CLI submission authoritatively overwrites author with GitHub identity
+      const okSubRes = await worker.fetch(
+        new Request("https://arena.example/api/submissions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${authJson.token}`,
+          },
+          body: JSON.stringify(forgedBundle),
+        }),
+        env,
+        ctx,
+      );
+      assert.equal(okSubRes.status, 202);
+      const okSubJson = await okSubRes.json();
+      assert.equal(okSubJson.author, "TeaMaster");
+      assert.equal(okSubJson.author_github_login, "TeaMaster");
+      assert.equal(okSubJson.author_profile_url, "https://github.com/TeaMaster");
+
+      const getSubJson = await (
+        await worker.fetch(
+          new Request(`https://arena.example/api/submissions/${okSubJson.submission_id}`),
+          env,
+          ctx,
+        )
+      ).json();
+      assert.equal(getSubJson.author, "TeaMaster");
+      assert.equal(getSubJson.author_github_login, "TeaMaster");
+      assert.equal(getSubJson.author_avatar_url, "https://avatars.githubusercontent.com/u/424242?v=4");
+      assert.equal(getSubJson.author_profile_url, "https://github.com/TeaMaster");
+
+      // Check leaderboard entry stamped + test counts / timeout persisted in D1 columns
+      const boardJson = await (
+        await worker.fetch(
+          new Request("https://arena.example/api/leaderboard?include_pending=1"),
+          env,
+          ctx,
+        )
+      ).json();
+      const entry = boardJson.entries.find((e) => e.submission_id === okSubJson.submission_id);
+      assert.ok(entry);
+      assert.equal(entry.author, "TeaMaster");
+      assert.equal(entry.author_github_login, "TeaMaster");
+      assert.equal(entry.score.passed_tests, 24);
+      assert.equal(entry.score.total_tests, 32);
+      assert.equal(entry.score.timed_out, true);
+
+      // CI verify must preserve verified GitHub author even if verify payload passes another author
+      const verifyRes = await worker.fetch(
+        new Request("https://arena.example/api/admin/verify", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${env.ADMIN_VERIFY_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            submission_id: okSubJson.submission_id,
+            bundle_sha256: okSubJson.bundle_sha256,
+            trust_tier: "diff-verified",
+            verified_entries: [{ ...entry, author: "SpoofedVerifierAuthor", trust_tier: "diff-verified" }],
+          }),
+        }),
+        env,
+        ctx,
+      );
+      assert.equal(verifyRes.status, 200);
+
+      const verifiedBoard = await (
+        await worker.fetch(new Request("https://arena.example/api/leaderboard"), env, ctx)
+      ).json();
+      const verifiedEntry = verifiedBoard.entries.find(
+        (e) => e.submission_id === okSubJson.submission_id,
+      );
+      assert.equal(verifiedEntry.author, "TeaMaster");
+      assert.equal(verifiedEntry.author_github_login, "TeaMaster");
+      assert.equal(verifiedEntry.score.passed_tests, 24);
+      assert.equal(verifiedEntry.score.total_tests, 32);
+      assert.equal(verifiedEntry.score.timed_out, true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("persists atomic Tea offerings counters via GET/POST /api/tea", async () => {
+    const initial = await (
+      await worker.fetch(new Request("https://arena.example/api/tea"), env, ctx)
+    ).json();
+    assert.deepEqual(initial, { target_key: "global", count: 0, total: 0 });
+
+    const first = await (
+      await worker.fetch(
+        new Request("https://arena.example/api/tea", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        }),
+        env,
+        ctx,
+      )
+    ).json();
+    assert.deepEqual(first, { target_key: "global", count: 1, total: 1 });
+
+    const second = await (
+      await worker.fetch(
+        new Request("https://arena.example/api/tea", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target_key: "global" }),
+        }),
+        env,
+        ctx,
+      )
+    ).json();
+    assert.deepEqual(second, { target_key: "global", count: 2, total: 2 });
+
+    const leader = await (
+      await worker.fetch(
+        new Request("https://arena.example/api/tea", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target_key: "entry:top-1" }),
+        }),
+        env,
+        ctx,
+      )
+    ).json();
+    assert.deepEqual(leader, { target_key: "entry:top-1", count: 1, total: 3 });
+
+    const longEntryKey = "sub_20261219abcdef::t5_mini_kv_engine::cross-neon-plan-deepseek-code-astra-review";
+    const entryTea = await (
+      await worker.fetch(
+        new Request("https://arena.example/api/tea", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target_key: longEntryKey }),
+        }),
+        env,
+        ctx,
+      )
+    ).json();
+    assert.deepEqual(entryTea, { target_key: longEntryKey, count: 1, total: 4 });
+
+    const allTea = await (
+      await worker.fetch(new Request("https://arena.example/api/tea?all=1"), env, ctx)
+    ).json();
+    assert.equal(allTea.total, 4);
+    assert.equal(allTea.counts.global, 2);
+    assert.equal(allTea.counts["entry:top-1"], 1);
+    assert.equal(allTea.counts[longEntryKey], 1);
+
+    const badKey = await worker.fetch(
+      new Request("https://arena.example/api/tea", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target_key: "bad key with spaces; DROP TABLE" }),
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(badKey.status, 400);
+  });
+
+  it("serves anonymous Turing matchups (encrypted reveal_token) and tallies blind votes", async () => {
+    const turingBase = makeBaseLeaderboard();
+    turingBase.tracks.push({ id: "t6_homo_turing", title: "说人话擂台", kind: "turing" });
+    turingBase.entries.push(
+      {
+        entry_id: "t6_alpha::t6_homo_turing::solo-helium-high",
+        submission_id: "t6_alpha",
+        created_at: "2026-12-19T03:00:00Z",
+        author: "Alice",
+        author_github_login: "alice",
+        trust_tier: "official",
+        track_id: "t6_homo_turing",
+        track_kind: "turing",
+        recipe_id: "solo-helium-high",
+        recipe_name: "Solo Helium High",
+        recipe_fingerprint: "fp_t6_helium",
+        topology: "solo",
+        harnesses: ["agy"],
+        models: ["gemini-helium-high"],
+        recipe: {
+          id: "solo-helium-high",
+          topology: "solo",
+          nodes: { code: { harness: "agy", model: "gemini-helium-high" } },
+        },
+        submission_count: 1,
+        score: {
+          pass_rate: 0.92,
+          wall_seconds: 12.3,
+          shared_gemini_usd_eq: 0.01,
+          estimated_total_usd: 0.01,
+          external_astra_calls: 0,
+          external_calls: 0,
+          cleanliness: null,
+          review_f1: null,
+          false_block_rate: null,
+          finding_recall: null,
+          optional_hit_rate: null,
+          turing_fact_retention: 1.0,
+          turing_anti_slop: 0.95,
+          turing_meme_balance: 0.85,
+        },
+        trace_notice: "Official turing baseline.",
+        changed_lines: 0,
+        reference_diff_lines: 0,
+        failed_calls: 0,
+        calls: [],
+        unified_diff: "",
+        case_results: [
+          {
+            id: "scene_01_lockfile_rant",
+            expected_verdict: "",
+            verdict: "PASS",
+            required_hits: ["lockfile", "cache", "frozen"],
+            optional_hits: [],
+            response: "凌晨两点终于把 lockfile 冲突和 CI 脏缓存理顺了，上 --frozen-lockfile 一把绿，先喝红茶压压惊（确信）。",
+          },
+        ],
+      },
+      {
+        entry_id: "t6_beta::t6_homo_turing::pi-deepseek-v4",
+        submission_id: "t6_beta",
+        created_at: "2026-12-19T03:01:00Z",
+        author: "Bob",
+        author_github_login: "bob",
+        trust_tier: "official",
+        track_id: "t6_homo_turing",
+        track_kind: "turing",
+        recipe_id: "pi-deepseek-v4",
+        recipe_name: "Pi DeepSeek V4",
+        recipe_fingerprint: "fp_t6_deepseek",
+        topology: "solo",
+        harnesses: ["pi"],
+        models: ["deepseek-v4-pro"],
+        recipe: {
+          id: "pi-deepseek-v4",
+          topology: "solo",
+          nodes: { code: { harness: "pi", model: "deepseek-v4-pro" } },
+        },
+        submission_count: 1,
+        score: {
+          pass_rate: 0.88,
+          wall_seconds: 18.0,
+          shared_gemini_usd_eq: null,
+          estimated_total_usd: 0.02,
+          external_astra_calls: 0,
+          external_calls: 1,
+          cleanliness: null,
+          review_f1: null,
+          false_block_rate: null,
+          finding_recall: null,
+          optional_hit_rate: null,
+          turing_fact_retention: 1.0,
+          turing_anti_slop: 0.9,
+          turing_meme_balance: 0.78,
+        },
+        trace_notice: "Official turing baseline.",
+        changed_lines: 0,
+        reference_diff_lines: 0,
+        failed_calls: 0,
+        calls: [],
+        unified_diff: "",
+        case_results: [
+          {
+            id: "scene_01_lockfile_rant",
+            expected_verdict: "",
+            verdict: "PASS",
+            required_hits: ["lockfile", "cache", "frozen"],
+            optional_hits: [],
+            response: "修到两点半，真凶是 lockfile 冲突叠加 CI 缓存脏了，清缓存加 --frozen-lockfile 总算过线，压力马斯内。",
+          },
+        ],
+      },
+    );
+    env.ASSETS = createMockAssets(turingBase);
+
+    // 1. Missing SESSION_SECRET fails closed with 503
+    const noSecretRes = await worker.fetch(
+      new Request("https://arena.example/api/turing/matchup?scene_id=scene_01_lockfile_rant"),
+      { ...env, SESSION_SECRET: undefined },
+      ctx,
+    );
+    assert.equal(noSecretRes.status, 503);
+
+    // 2. Matchup hides all identifying fields and encrypts reveal_token
+    const matchupRes = await worker.fetch(
+      new Request("https://arena.example/api/turing/matchup?scene_id=scene_01_lockfile_rant"),
+      env,
+      ctx,
+    );
+    assert.equal(matchupRes.status, 200);
+    const matchupRaw = await matchupRes.text();
+    assert.ok(!matchupRaw.includes("helium"));
+    assert.ok(!matchupRaw.includes("deepseek"));
+    assert.ok(!matchupRaw.includes("t6_alpha"));
+    assert.ok(!matchupRaw.includes("t6_beta"));
+    const matchup = JSON.parse(matchupRaw);
+    assert.equal(matchup.scene_id, "scene_01_lockfile_rant");
+    assert.equal(matchup.left.slot, "A");
+    assert.equal(matchup.right.slot, "B");
+    assert.notEqual(matchup.left.text, matchup.right.text);
+    assert.ok(matchup.reveal_token);
+
+    // Even base64-decoding each half of reveal_token must NOT leak plaintext entry IDs
+    const decodedParts = matchup.reveal_token
+      .split(".")
+      .map((p) => Buffer.from(p, "base64url").toString("utf8"))
+      .join("");
+    assert.ok(!decodedParts.includes("t6_alpha"));
+    assert.ok(!decodedParts.includes("t6_beta"));
+
+    // 3. Tampered token rejected with 400
+    const tamperedRes = await worker.fetch(
+      new Request("https://arena.example/api/turing/vote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reveal_token: `${matchup.reveal_token}x`, choice: "A" }),
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(tamperedRes.status, 400);
+
+    // 4. Valid vote records D1 row, reveals A & B identities, and tallies stats
+    const voteRes = await worker.fetch(
+      new Request("https://arena.example/api/turing/vote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reveal_token: matchup.reveal_token, choice: "A" }),
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(voteRes.status, 200);
+    const voteJson = await voteRes.json();
+    assert.equal(voteJson.choice, "A");
+    assert.equal(voteJson.winner_entry_id, voteJson.revealed.A.entry_id);
+    assert.notEqual(voteJson.revealed.A.entry_id, voteJson.revealed.B.entry_id);
+    assert.ok(voteJson.revealed.A.models.length > 0);
+    assert.equal(voteJson.stats.total_votes, 1);
+
+    // 5. Replaying same reveal_token returns 409 Conflict
+    const replayRes = await worker.fetch(
+      new Request("https://arena.example/api/turing/vote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reveal_token: matchup.reveal_token, choice: "B" }),
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(replayRes.status, 409);
+
+    // 6. Second matchup vote increments tally and verifies D1 persistence
+    const matchup2 = await (
+      await worker.fetch(
+        new Request("https://arena.example/api/turing/matchup?scene_id=scene_01_lockfile_rant"),
+        env,
+        ctx,
+      )
+    ).json();
+    const vote2 = await (
+      await worker.fetch(
+        new Request("https://arena.example/api/turing/vote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reveal_token: matchup2.reveal_token, choice: "B" }),
+        }),
+        env,
+        ctx,
+      )
+    ).json();
+    assert.equal(vote2.stats.total_votes, 2);
+    const sumWins = vote2.stats.entries.reduce((acc, item) => acc + item.wins, 0);
+    assert.equal(sumWins, 2);
+
+    // 7. Fail-closed check: missing SESSION_SECRET without ALLOW_UNAUTHENTICATED_DEV returns 503
+    const turingBundle = makeValidBundle({ author: "TuringTester" });
+    turingBundle.runs[0].track_id = "t6_homo_turing";
+    turingBundle.runs[0].track_kind = "turing";
+    turingBundle.runs[0].scene_responses = {
+      scene_01_lockfile_rant: "凌晨两点修完 lockfile 冲突与 CI 脏缓存，先喝红茶。",
+    };
+    turingBundle.runs[0].claimed_score.turing_fact_retention = 1.0;
+    turingBundle.runs[0].claimed_score.turing_anti_slop = 0.92;
+    turingBundle.runs[0].claimed_score.turing_meme_balance = 0.88;
+    const failClosedRes = await worker.fetch(
+      new Request("https://arena.example/api/submissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(turingBundle),
+      }),
+      { ...env, GITHUB_CLIENT_ID: undefined, SESSION_SECRET: undefined },
+      ctx,
+    );
+    assert.equal(failClosedRes.status, 503);
+
+    // 8. Explicit ALLOW_UNAUTHENTICATED_DEV=true allows local dev submission and D1 accepts track_kind='turing'
+    const turingSubRes = await worker.fetch(
+      new Request("https://arena.example/api/submissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(turingBundle),
+      }),
+      { ...env, GITHUB_CLIENT_ID: undefined, SESSION_SECRET: undefined, ALLOW_UNAUTHENTICATED_DEV: "true" },
+      ctx,
+    );
+    assert.equal(turingSubRes.status, 202);
+    const turingSubJson = await turingSubRes.json();
+
+    // 9. Public /api/leaderboard redacts T6 response text to preserve blind PK integrity
+    const lbRes = await worker.fetch(
+      new Request("https://arena.example/api/leaderboard?track=t6_homo_turing"),
+      env,
+      ctx,
+    );
+    assert.equal(lbRes.status, 200);
+    const lbJson = await lbRes.json();
+    assert.ok(lbJson.entries.length >= 2);
+    for (const entry of lbJson.entries) {
+      for (const c of entry.case_results) {
+        assert.equal(c.response, "", "public /api/leaderboard must redact T6 blind responses");
+      }
+    }
+
+    // 10. Public GET /api/submissions/:id redacts T6 scene_responses
+    const pubSubRes = await worker.fetch(
+      new Request(`https://arena.example/api/submissions/${turingSubJson.submission_id}`),
+      env,
+      ctx,
+    );
+    assert.equal(pubSubRes.status, 200);
+    const pubSubJson = await pubSubRes.json();
+    assert.deepEqual(pubSubJson.bundle.runs[0].scene_responses, {});
+
+    // 11. D1 blob fallback works seamlessly when env.BUNDLES (R2) is omitted
+    const d1OnlyEnv = { ...env, BUNDLES: undefined, ALLOW_UNAUTHENTICATED_DEV: "true" };
+    const healthD1 = await worker.fetch(new Request("https://arena.example/api/health"), d1OnlyEnv, ctx);
+    assert.equal(healthD1.status, 200);
+    assert.equal((await healthD1.json()).storage_backend, "d1");
+
+    const d1Payload = JSON.stringify(makeValidBundle());
+    const d1Post = await worker.fetch(
+      new Request("https://arena.example/api/submissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: d1Payload,
+      }),
+      d1OnlyEnv,
+      ctx,
+    );
+    assert.equal(d1Post.status, 202);
+    const d1Sub = await d1Post.json();
+    const d1Raw = await worker.fetch(
+      new Request(`https://arena.example/api/submissions/${d1Sub.submission_id}?raw=1`),
+      d1OnlyEnv,
+      ctx,
+    );
+    assert.equal(d1Raw.status, 200);
+    assert.equal(await d1Raw.text(), d1Payload);
+    const d1Get = await worker.fetch(
+      new Request(`https://arena.example/api/submissions/${d1Sub.submission_id}`),
+      d1OnlyEnv,
+      ctx,
+    );
+    assert.equal(d1Get.status, 200);
+    assert.equal((await d1Get.json()).submission_id, d1Sub.submission_id);
   });
 });

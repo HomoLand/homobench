@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "agy-opus-5-5-medium",
+  "name": "Antigravity Opus 5.5 Medium",
+  "author": "HomoBench Official",
+  "description": "Solo Opus 5.5 at medium effort via Antigravity.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "agy", "model": "claude-opus-5-5-medium" }
+  },
+  "reviewers": []
+}

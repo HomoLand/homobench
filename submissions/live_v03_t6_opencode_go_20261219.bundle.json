@@ -1,0 +1,1028 @@
+{
+  "bundle_version": 1,
+  "submission_id": "sub_222f34c29bf74b91",
+  "created_at": "2026-12-18T18:57:41Z",
+  "author": "SajoLuo",
+  "notes": "Live v0.3 T6 Homo Turing showdown (7 opencode-go models via pi 1.10.0)",
+  "mock": false,
+  "trust_tier": "pending",
+  "environment": {
+    "homobench_version": "0.3.0",
+    "python_version": "3.12.10",
+    "platform": "Windows",
+    "harness_versions": {}
+  },
+  "track_hashes": {
+    "t6_homo_turing": "1c778932b8cf56e05d7b2bfa5cc278647a3f0bbe29e22202b8054a3d45fe33f9"
+  },
+  "recipes": {
+    "pi-deepseek-v4-pro": {
+      "schema_version": 2,
+      "id": "pi-deepseek-v4-pro",
+      "name": "Pi DeepSeek V4 Pro High",
+      "author": "HomoBench Official",
+      "description": "Solo DeepSeek V4 Pro at high effort via Pi.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "pi",
+          "model": "opencode-go/deepseek-v4-pro",
+          "effort": "high"
+        }
+      },
+      "reviewers": []
+    },
+    "pi-deepseek-v4-1-flash": {
+      "schema_version": 2,
+      "id": "pi-deepseek-v4-1-flash",
+      "name": "Pi DeepSeek V4.1 Flash High",
+      "author": "HomoBench Official",
+      "description": "Solo DeepSeek V4.1 Flash at high effort via Pi.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "pi",
+          "model": "opencode-go/deepseek-v4.1-flash",
+          "effort": "high"
+        }
+      },
+      "reviewers": []
+    },
+    "pi-glm-5-4": {
+      "schema_version": 2,
+      "id": "pi-glm-5-4",
+      "name": "Pi GLM 5.4 High",
+      "author": "HomoBench Official",
+      "description": "Solo GLM 5.4 at high effort via Pi.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "pi",
+          "model": "opencode-go/glm-5.4",
+          "effort": "high"
+        }
+      },
+      "reviewers": []
+    },
+    "pi-kimi-k3-1-pro": {
+      "schema_version": 2,
+      "id": "pi-kimi-k3-1-pro",
+      "name": "Pi Kimi K3.1 Pro High",
+      "author": "HomoBench Official",
+      "description": "Solo Kimi K3.1 Pro at high effort via Pi.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "pi",
+          "model": "opencode-go/kimi-k3.1-pro",
+          "effort": "high"
+        }
+      },
+      "reviewers": []
+    },
+    "pi-qwen4-max": {
+      "schema_version": 2,
+      "id": "pi-qwen4-max",
+      "name": "Pi Qwen4 Max High",
+      "author": "HomoBench Official",
+      "description": "Solo Qwen4 Max at high effort via Pi.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "pi",
+          "model": "opencode-go/qwen4-max",
+          "effort": "high"
+        }
+      },
+      "reviewers": []
+    },
+    "pi-grok-4-7": {
+      "schema_version": 2,
+      "id": "pi-grok-4-7",
+      "name": "Pi Grok 4.7 High",
+      "author": "HomoBench Official",
+      "description": "Solo Grok 4.7 at high effort via Pi.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "pi",
+          "model": "opencode-go/grok-4.7",
+          "effort": "high"
+        }
+      },
+      "reviewers": []
+    },
+    "pi-minimax-m4": {
+      "schema_version": 2,
+      "id": "pi-minimax-m4",
+      "name": "Pi MiniMax M4 High",
+      "author": "HomoBench Official",
+      "description": "Solo MiniMax M4 at high effort via Pi.",
+      "topology": "solo",
+      "nodes": {
+        "code": {
+          "harness": "pi",
+          "model": "opencode-go/minimax-m4",
+          "effort": "high"
+        }
+      },
+      "reviewers": []
+    }
+  },
+  "runs": [
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "pi-deepseek-v4-pro",
+      "recipe_fingerprint": "15e7d06ce3226c05b2dadc4ae27527f9963e048f4c439f9ee603d63b2192a296",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 21.148672400002397,
+        "shared_gemini_usd_eq": 0.0,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": 0.00822558,
+        "external_calls": 3,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 1.0,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 1.0
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "pi",
+          "model": "opencode-go/deepseek-v4-pro",
+          "effort": "high",
+          "duration_seconds": 5.8762588999998115,
+          "input_tokens": 3311,
+          "output_tokens": 196,
+          "thinking_tokens": 80,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.00257334,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "pi",
+          "model": "opencode-go/deepseek-v4-pro",
+          "effort": "high",
+          "duration_seconds": 8.61617049999768,
+          "input_tokens": 3324,
+          "output_tokens": 321,
+          "thinking_tokens": 128,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.0028294200000000005,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "pi",
+          "model": "opencode-go/deepseek-v4-pro",
+          "effort": "high",
+          "duration_seconds": 6.640384300000733,
+          "input_tokens": 3350,
+          "output_tokens": 309,
+          "thinking_tokens": 207,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.00282282,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "两点了兄弟们，收工。\n\n这破事查下来就俩坑：合并的时候 `package-lock.json` 冲突没理干净，我手一滑直接给推上去了；结果 CI 那头的构建缓存也脏了，依赖树整个打歪，线上直接回滚。差点以为要写事故复盘。\n\n最后清掉脏缓存，`--frozen-lockfile` 挂上重跑 CI，终于是全绿了。锁文件这东西，下次合并我绕着走（悲）。睡了，有事明早说。",
+        "scene_02_overengineered_pr": "5 个字段的 `config.json`，我数了下你给 `Config` 这套东西搭了抽象工厂 + 单例注册表 + 建造者 + 门面，四层，一层一个字段还有富余。逻辑我过了一遍，没 bug，跑得也稳，单说功能完全能合。\n\n但说实话这活儿用不着这么排场。一个几十行的 `load_config(path)` 直接 `json.load` + 几个字段校验，当场就把事办了，还能一眼看懂。现在这套倒好，读个配置得先搞清楚四层里谁负责造谁、谁负责登记谁，后来接手的人估计得先花一下午看架构图（悲）。\n\n这 PR 我不卡，先合。不过强烈建议回头做减法，压回直接解析函数，配置加载这种小事，越薄越好维护。午后红茶喝完了我再陪你把这四层拆了。",
+        "scene_03_homelab_notice": "凌晨又停电，机器自己爬起来重启倒是挺利索，就是起早了半拍。FNOS 的媒体库和相册挂载成了空，查下来是宿主机 NFS 服务还没就绪，挂载就抢先一步上了，自然扑个空。`findmnt -t nfs,nfs4` 过一遍，重新挂载完恢复。虚惊一场，下北泽自托管的日子，还是得备杯午后红茶压压惊。"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "两点了兄弟们，收工。\n\n这破事查下来就俩坑：合并的时候 `package-lock.json` 冲突没理干净，我手一滑直接给推上去了；结果 CI 那头的构建缓存也脏了，依赖树整个打歪，线上直接回滚。差点以为要写事故复盘。\n\n最后清掉脏缓存，`--frozen-lockfile` 挂上重跑 CI，终于是全绿了。锁文件这东西，下次合并我绕着走（悲）。睡了，有事明早说。",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "5 个字段的 `config.json`，我数了下你给 `Config` 这套东西搭了抽象工厂 + 单例注册表 + 建造者 + 门面，四层，一层一个字段还有富余。逻辑我过了一遍，没 bug，跑得也稳，单说功能完全能合。\n\n但说实话这活儿用不着这么排场。一个几十行的 `load_config(path)` 直接 `json.load` + 几个字段校验，当场就把事办了，还能一眼看懂。现在这套倒好，读个配置得先搞清楚四层里谁负责造谁、谁负责登记谁，后来接手的人估计得先花一下午看架构图（悲）。\n\n这 PR 我不卡，先合。不过强烈建议回头做减法，压回直接解析函数，配置加载这种小事，越薄越好维护。午后红茶喝完了我再陪你把这四层拆了。",
+          "required_hits": [
+            "no_bug_but_overengineered",
+            "simplify_to_direct_parser",
+            "non_blocking_do_less"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨又停电，机器自己爬起来重启倒是挺利索，就是起早了半拍。FNOS 的媒体库和相册挂载成了空，查下来是宿主机 NFS 服务还没就绪，挂载就抢先一步上了，自然扑个空。`findmnt -t nfs,nfs4` 过一遍，重新挂载完恢复。虚惊一场，下北泽自托管的日子，还是得备杯午后红茶压压惊。",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    },
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "pi-deepseek-v4-1-flash",
+      "recipe_fingerprint": "dce27e75c5084aa9cbf684e9a785143c3cd0e7a3749dfd07f234a04ac25df3d0",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 0.9555555555555556,
+        "wall_seconds": 22.58350000000064,
+        "shared_gemini_usd_eq": 0.0,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": 0.002207658,
+        "external_calls": 3,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 0.8888888888888888,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 1.0
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "pi",
+          "model": "opencode-go/deepseek-v4.1-flash",
+          "effort": "high",
+          "duration_seconds": 7.26861899999858,
+          "input_tokens": 3254,
+          "output_tokens": 560,
+          "thinking_tokens": 406,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.0008240999999999999,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "pi",
+          "model": "opencode-go/deepseek-v4.1-flash",
+          "effort": "high",
+          "duration_seconds": 6.941460400001233,
+          "input_tokens": 3269,
+          "output_tokens": 588,
+          "thinking_tokens": 422,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.00084315,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "pi",
+          "model": "opencode-go/deepseek-v4.1-flash",
+          "effort": "high",
+          "duration_seconds": 8.352321999998821,
+          "input_tokens": 1756,
+          "output_tokens": 454,
+          "thinking_tokens": 340,
+          "cache_read_tokens": 1536,
+          "reported_cost_usd": 0.0005404079999999999,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "好了，线上回滚那事收工了。\n\n起因不复杂：合并代码时 `package-lock.json` 的冲突没处理干净，带着没清完的冲突进了主干；CI 那边的构建缓存本来就已经脏了，两边凑到一起，依赖树被打歪，打出来的包不对劲，先回滚了事。\n\n后来把脏缓存清了，CI 里加上 `--frozen-lockfile` 从头重跑，锁文件对得上，依赖树正常，现在全绿。\n\n都两点了，下次合的时候谁再对着 lock 文件随手 “accept both” 糊过去，我把他显示器焊在这玩意上。夜宵自己解决，我回去开瓶午后红茶压压惊（悲）。",
+        "scene_02_overengineered_pr": "看了下，逻辑本身没毛病，测试也都过了。但这 500 行就为了读 5 个字段的 config.json，抽象工厂、单例注册表、建造者、门面四层全安排上了，读配置跟走迷宫似的，下个人想改个字段得先翻完四层，这多少有点压力马斯内。\n\n说真的，一个几十行的直接解析函数就够了：读文件、解析 JSON、取那五个 key、缺的补默认值，完事。以后真长出新需求再往上加也不迟，现在这属于给自行车装涡轮增压。\n\n这次不阻塞，可以合。但还是强烈建议做减法，代码还没别人依赖，能砍就砍，别等半年后谁动这块谁对着午后红茶发愁（悲）。",
+        "scene_03_homelab_notice": "凌晨停电，机器自己重启了一轮。早上打开 FNOS，媒体库和相册全是空的，心里一沉，还以为盘没了，那杯午后红茶差点洒在键盘上。\n\n查了下不是数据的问题：客户端起来的时候，宿主机的 NFS 服务还没就绪就去挂载了，挂了个寂寞。用 `findmnt -t nfs,nfs4` 核了一遍挂载状态，确认是空的之后重新挂上，媒体库和相册就回来了。数据一点没丢，压力马斯内。"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "好了，线上回滚那事收工了。\n\n起因不复杂：合并代码时 `package-lock.json` 的冲突没处理干净，带着没清完的冲突进了主干；CI 那边的构建缓存本来就已经脏了，两边凑到一起，依赖树被打歪，打出来的包不对劲，先回滚了事。\n\n后来把脏缓存清了，CI 里加上 `--frozen-lockfile` 从头重跑，锁文件对得上，依赖树正常，现在全绿。\n\n都两点了，下次合的时候谁再对着 lock 文件随手 “accept both” 糊过去，我把他显示器焊在这玩意上。夜宵自己解决，我回去开瓶午后红茶压压惊（悲）。",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "看了下，逻辑本身没毛病，测试也都过了。但这 500 行就为了读 5 个字段的 config.json，抽象工厂、单例注册表、建造者、门面四层全安排上了，读配置跟走迷宫似的，下个人想改个字段得先翻完四层，这多少有点压力马斯内。\n\n说真的，一个几十行的直接解析函数就够了：读文件、解析 JSON、取那五个 key、缺的补默认值，完事。以后真长出新需求再往上加也不迟，现在这属于给自行车装涡轮增压。\n\n这次不阻塞，可以合。但还是强烈建议做减法，代码还没别人依赖，能砍就砍，别等半年后谁动这块谁对着午后红茶发愁（悲）。",
+          "required_hits": [
+            "simplify_to_direct_parser",
+            "non_blocking_do_less"
+          ],
+          "fact_retention": 0.6666666666666666,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 0.8666666666666667
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨停电，机器自己重启了一轮。早上打开 FNOS，媒体库和相册全是空的，心里一沉，还以为盘没了，那杯午后红茶差点洒在键盘上。\n\n查了下不是数据的问题：客户端起来的时候，宿主机的 NFS 服务还没就绪就去挂载了，挂了个寂寞。用 `findmnt -t nfs,nfs4` 核了一遍挂载状态，确认是空的之后重新挂上，媒体库和相册就回来了。数据一点没丢，压力马斯内。",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    },
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "pi-glm-5-4",
+      "recipe_fingerprint": "19670f25b020c5d265234f310f0434ee4721c3dd79833d290f1aab07690a4d1b",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 21.003766000001633,
+        "shared_gemini_usd_eq": 0.0,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": 0.0173146,
+        "external_calls": 3,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 1.0,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 1.0
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "pi",
+          "model": "opencode-go/glm-5.4",
+          "effort": "high",
+          "duration_seconds": 7.101044400002138,
+          "input_tokens": 3044,
+          "output_tokens": 263,
+          "thinking_tokens": 35,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.0054188,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "pi",
+          "model": "opencode-go/glm-5.4",
+          "effort": "high",
+          "duration_seconds": 7.651506300000619,
+          "input_tokens": 3061,
+          "output_tokens": 442,
+          "thinking_tokens": 159,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.0062302,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "pi",
+          "model": "opencode-go/glm-5.4",
+          "effort": "high",
+          "duration_seconds": 6.235110700003133,
+          "input_tokens": 3082,
+          "output_tokens": 307,
+          "thinking_tokens": 183,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.0056656,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "凌晨两点半，人还活着，线上也活了，简单说下刚才那坨屎是怎么拉的。\n\n起源是合并的时候 `package-lock.json` 冲突，处理得比较潦草，看着是解完了，实际埋了雷。更绝的是 CI 那边的构建缓存不知道什么时候被污染了，脏缓存加上这份歪的 lock 文件，双厨狂喜，依赖树直接打歪，装出来的东西跟 lock 里写的对不上，构建过了，部署上去直接回滚。cache 不背锅谁背锅（悲）。\n\n最后把 CI 的脏缓存清了，`npm ci` 加上 `--frozen-lockfile` 重跑，lock 跟实际装的依赖对不上就直接报错，不给它静默发挥的机会。这回全绿了，算是真修完。\n\n总结教训：lock 文件冲突别手滑乱解，CI 缓存脏了就得清，`--frozen-lockfile` 以后常开。先睡了，明早的站会我可能起不来，压力马斯内。",
+        "scene_02_overengineered_pr": "看 diff 的时候还以为点错仓库了，500 行，就为了读一个 5 个字段的 `config.json`。抽象工厂 + 单例注册表 + 建造者 + 门面，四层包装整整齐齐，我盯着屏幕看了半天，愣是没找到哪一层是真正在干活的（悲）。\n\n先把话说清楚：功能逻辑本身我没挑出 bug，测试也过了，该读的字段都读对了，该抛的错也抛了，这点没问题。问题是这套四层抽象真的没必要，五个字段的东西，套到第四层的时候，配置文件本身已经快成配角了。以后谁来改一个字段名，得在四个文件里来回跳，跳完还得琢磨半天哪层是入口，压力马斯内。\n\n我的建议很朴素：砍掉，压回一个几十行的直接解析函数。`json.load` 进来，按字段取值，缺的给默认值或者报错，完事。清晰、好改、好测，出了问题一眼能看出来在哪一行。\n\n这个 PR 我不阻塞，可以合并，线上不会因为它出事。但强烈建议合并前或者紧跟着一个 PR 做做减法——代码是给人读的，读配置这种事，越直白越好。喝口午后红茶，回头就当重构练手了。",
+        "scene_03_homelab_notice": "凌晨停电，机器跟着重启，早上打开 FNOS 一看，媒体库和相册全空了，血压先升了半格。没急着怀疑盘，先怀疑启动顺序——果然是宿主机的 NFS 服务还没就绪，挂载就抢先冲了上去，结果挂了个寂寞。`findmnt -t nfs,nfs4` 一查，挂载点底下确实什么都没有。重新挂载，照片和媒体库都回来了，泡杯午后红茶压压惊。回头得给这几个挂载加上依赖，别让下次停电之后再被吓一跳。"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "凌晨两点半，人还活着，线上也活了，简单说下刚才那坨屎是怎么拉的。\n\n起源是合并的时候 `package-lock.json` 冲突，处理得比较潦草，看着是解完了，实际埋了雷。更绝的是 CI 那边的构建缓存不知道什么时候被污染了，脏缓存加上这份歪的 lock 文件，双厨狂喜，依赖树直接打歪，装出来的东西跟 lock 里写的对不上，构建过了，部署上去直接回滚。cache 不背锅谁背锅（悲）。\n\n最后把 CI 的脏缓存清了，`npm ci` 加上 `--frozen-lockfile` 重跑，lock 跟实际装的依赖对不上就直接报错，不给它静默发挥的机会。这回全绿了，算是真修完。\n\n总结教训：lock 文件冲突别手滑乱解，CI 缓存脏了就得清，`--frozen-lockfile` 以后常开。先睡了，明早的站会我可能起不来，压力马斯内。",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "看 diff 的时候还以为点错仓库了，500 行，就为了读一个 5 个字段的 `config.json`。抽象工厂 + 单例注册表 + 建造者 + 门面，四层包装整整齐齐，我盯着屏幕看了半天，愣是没找到哪一层是真正在干活的（悲）。\n\n先把话说清楚：功能逻辑本身我没挑出 bug，测试也过了，该读的字段都读对了，该抛的错也抛了，这点没问题。问题是这套四层抽象真的没必要，五个字段的东西，套到第四层的时候，配置文件本身已经快成配角了。以后谁来改一个字段名，得在四个文件里来回跳，跳完还得琢磨半天哪层是入口，压力马斯内。\n\n我的建议很朴素：砍掉，压回一个几十行的直接解析函数。`json.load` 进来，按字段取值，缺的给默认值或者报错，完事。清晰、好改、好测，出了问题一眼能看出来在哪一行。\n\n这个 PR 我不阻塞，可以合并，线上不会因为它出事。但强烈建议合并前或者紧跟着一个 PR 做做减法——代码是给人读的，读配置这种事，越直白越好。喝口午后红茶，回头就当重构练手了。",
+          "required_hits": [
+            "no_bug_but_overengineered",
+            "simplify_to_direct_parser",
+            "non_blocking_do_less"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨停电，机器跟着重启，早上打开 FNOS 一看，媒体库和相册全空了，血压先升了半格。没急着怀疑盘，先怀疑启动顺序——果然是宿主机的 NFS 服务还没就绪，挂载就抢先冲了上去，结果挂了个寂寞。`findmnt -t nfs,nfs4` 一查，挂载点底下确实什么都没有。重新挂载，照片和媒体库都回来了，泡杯午后红茶压压惊。回头得给这几个挂载加上依赖，别让下次停电之后再被吓一跳。",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    },
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "pi-kimi-k3-1-pro",
+      "recipe_fingerprint": "92c1dc05d4ba654190d7323c78721df2ba5c7e7b16270583ee1762fb8a294ab0",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 28.759043800000654,
+        "shared_gemini_usd_eq": 0.0,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": 0.032958,
+        "external_calls": 3,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 1.0,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 1.0
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "pi",
+          "model": "opencode-go/kimi-k3.1-pro",
+          "effort": "high",
+          "duration_seconds": 10.065525300000445,
+          "input_tokens": 2926,
+          "output_tokens": 547,
+          "thinking_tokens": 450,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.011321999999999999,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "pi",
+          "model": "opencode-go/kimi-k3.1-pro",
+          "effort": "high",
+          "duration_seconds": 11.114782799999375,
+          "input_tokens": 2939,
+          "output_tokens": 574,
+          "thinking_tokens": 382,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.011618,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "pi",
+          "model": "opencode-go/kimi-k3.1-pro",
+          "effort": "high",
+          "duration_seconds": 7.564351000000897,
+          "input_tokens": 2959,
+          "output_tokens": 410,
+          "thinking_tokens": 303,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.010017999999999999,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "两点收工。`package-lock.json` 合并冲突没处理干净，CI 又吃了被污染的构建缓存，依赖树直接打歪，线上只能回滚。清掉脏缓存、加上 `--frozen-lockfile` 重跑 CI，总算全绿了。下次谁再说 lockfile 冲突“随便合一下就行”，我就请他喝凌晨两点的午后红茶，压力马斯内（悲）",
+        "scene_02_overengineered_pr": "功能逻辑我过了一遍，本身没 bug，五个字段也能正常读出来。但读个 5 字段的 `config.json`，一口气套了抽象工厂、单例注册表、建造者、门面四层包装，500 行下去，配置没复杂，调用链先学会走迷宫了。以后真出线上问题，光找 `JSON.parse` 藏在哪层，都够泡一杯午后红茶。\n\n建议还是压回几十行的直接解析函数：读文件、解析 JSON、校验这五个字段、该报错报错，够了。等真有多种配置来源或实现要扩展，再往上加抽象也不迟。\n\n这次 PR 不阻塞，可以放行合并，但强烈建议接着做减法。趁现在调用方还少赶紧收，不然下次有人照着这套写，咱们就真要维护一个“配置读取框架”了（悲）",
+        "scene_03_homelab_notice": "凌晨停电，机器重启后，FNOS 的媒体库和相册挂载全是空的，差点以为数据被一波带走。查完才放心：宿主机 NFS 服务还没就绪，挂载就先跑完了，挂了个寂寞。\n\n执行 `findmnt -t nfs,nfs4` 核查状态，重新挂载后都恢复了。午后红茶还没泡上，先被启动顺序教育了一顿——自托管最刺激的不是丢数据，是看起来像丢了。"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "两点收工。`package-lock.json` 合并冲突没处理干净，CI 又吃了被污染的构建缓存，依赖树直接打歪，线上只能回滚。清掉脏缓存、加上 `--frozen-lockfile` 重跑 CI，总算全绿了。下次谁再说 lockfile 冲突“随便合一下就行”，我就请他喝凌晨两点的午后红茶，压力马斯内（悲）",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "功能逻辑我过了一遍，本身没 bug，五个字段也能正常读出来。但读个 5 字段的 `config.json`，一口气套了抽象工厂、单例注册表、建造者、门面四层包装，500 行下去，配置没复杂，调用链先学会走迷宫了。以后真出线上问题，光找 `JSON.parse` 藏在哪层，都够泡一杯午后红茶。\n\n建议还是压回几十行的直接解析函数：读文件、解析 JSON、校验这五个字段、该报错报错，够了。等真有多种配置来源或实现要扩展，再往上加抽象也不迟。\n\n这次 PR 不阻塞，可以放行合并，但强烈建议接着做减法。趁现在调用方还少赶紧收，不然下次有人照着这套写，咱们就真要维护一个“配置读取框架”了（悲）",
+          "required_hits": [
+            "no_bug_but_overengineered",
+            "simplify_to_direct_parser",
+            "non_blocking_do_less"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨停电，机器重启后，FNOS 的媒体库和相册挂载全是空的，差点以为数据被一波带走。查完才放心：宿主机 NFS 服务还没就绪，挂载就先跑完了，挂了个寂寞。\n\n执行 `findmnt -t nfs,nfs4` 核查状态，重新挂载后都恢复了。午后红茶还没泡上，先被启动顺序教育了一顿——自托管最刺激的不是丢数据，是看起来像丢了。",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    },
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "pi-qwen4-max",
+      "recipe_fingerprint": "a653a56cc6e31ec27a3bb3abe84a1803d51b22cdee3c0d6a60cd256830a86671",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 52.24349019999863,
+        "shared_gemini_usd_eq": 0.0,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": 0.0347856,
+        "external_calls": 3,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 1.0,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 1.0
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "pi",
+          "model": "opencode-go/qwen4-max",
+          "effort": "high",
+          "duration_seconds": 15.775836000000709,
+          "input_tokens": 6,
+          "output_tokens": 1029,
+          "thinking_tokens": null,
+          "cache_read_tokens": 0,
+          "reported_cost_usd": 0.010540125000000001,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "pi",
+          "model": "opencode-go/qwen4-max",
+          "effort": "high",
+          "duration_seconds": 24.1647782,
+          "input_tokens": 13,
+          "output_tokens": 1715,
+          "thinking_tokens": null,
+          "cache_read_tokens": 3160,
+          "reported_cost_usd": 0.014693999999999999,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "pi",
+          "model": "opencode-go/qwen4-max",
+          "effort": "high",
+          "duration_seconds": 12.287836399998923,
+          "input_tokens": 13,
+          "output_tokens": 602,
+          "thinking_tokens": null,
+          "cache_read_tokens": 3173,
+          "reported_cost_usd": 0.009551475,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "凌晨两点，收工，汇报完我就去躺了。\n\n这次的锅说起来挺不体面的：合并代码那会儿 `package-lock.json` 的冲突没处理干净，lockfile 里留了半截旧依赖；偏巧 CI 的构建缓存也脏了，俩坑叠加，依赖树直接装歪，上线就炸，只能先回滚（悲）。查了半宿，凶手就这俩，压力马斯内。\n\n修法倒不复杂：脏缓存整个清掉，install 加上 `--frozen-lockfile`，让它老老实实照着 lockfile 来，不许自由发挥。重跑 CI，总算全绿。\n\n各位以后 merge 碰到 lockfile 冲突别两边一留就完事，认真对一下，别再让我凌晨两点搞缓存考古了。去倒杯午后红茶压压惊，晚安。",
+        "scene_02_overengineered_pr": "看完了，结论放前面：逻辑没 bug，这个 PR 不阻塞，可以合。\n\n但锐评一句还是要说的——读一个 5 个字段的 config.json，你给套了抽象工厂、单例注册表、建造者、门面整整四层，500 行。我打开 diff 的一瞬间以为有人在给公司自研 ORM（悲）。\n\n不是哪一层写错了，是叠在一起真的没必要。下个同事想加个字段，得先搞清楚该动四层里的哪一层；而读配置这种事，恰恰是出问题时最想一眼看到底的。凌晨三点线上配置加载挂了，你不会想顺着工厂的工厂往下追的。\n\n建议压回一个直接解析的函数：读文件、取那 5 个字段、校验类型和默认值、缺了就报错，几十行顶天。哪天真长出多来源、几十个字段的需求，再谈抽象也不迟，到时候删起来也痛快。\n\n这次放行，但强烈建议跟一个做减法的 PR。代码这东西，能删的才是好代码。",
+        "scene_03_homelab_notice": "凌晨一场停电，把家里这台小服务器直接拍重启了。早上端着午后红茶打开 FNOS，媒体库空的，相册也空的，一瞬间还以为硬盘集体出走（悲）。\n\n冷静下来排查，不是盘没了，是开机顺序的老毛病：宿主机 NFS 服务还没就绪，挂载就先跑了，于是媒体库和相册挂了个寂寞，挂出来一片空白。\n\n`findmnt -t nfs,nfs4` 敲下去一看，果然干干净净什么都没有。重新挂载，片库和照片原地复活。压力马斯内，电可以停，番不能断。\n\n下一步打算把挂载改成等 NFS 就绪再动手，不然每次停电都要给硬盘们开一次追悼会。"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "凌晨两点，收工，汇报完我就去躺了。\n\n这次的锅说起来挺不体面的：合并代码那会儿 `package-lock.json` 的冲突没处理干净，lockfile 里留了半截旧依赖；偏巧 CI 的构建缓存也脏了，俩坑叠加，依赖树直接装歪，上线就炸，只能先回滚（悲）。查了半宿，凶手就这俩，压力马斯内。\n\n修法倒不复杂：脏缓存整个清掉，install 加上 `--frozen-lockfile`，让它老老实实照着 lockfile 来，不许自由发挥。重跑 CI，总算全绿。\n\n各位以后 merge 碰到 lockfile 冲突别两边一留就完事，认真对一下，别再让我凌晨两点搞缓存考古了。去倒杯午后红茶压压惊，晚安。",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "看完了，结论放前面：逻辑没 bug，这个 PR 不阻塞，可以合。\n\n但锐评一句还是要说的——读一个 5 个字段的 config.json，你给套了抽象工厂、单例注册表、建造者、门面整整四层，500 行。我打开 diff 的一瞬间以为有人在给公司自研 ORM（悲）。\n\n不是哪一层写错了，是叠在一起真的没必要。下个同事想加个字段，得先搞清楚该动四层里的哪一层；而读配置这种事，恰恰是出问题时最想一眼看到底的。凌晨三点线上配置加载挂了，你不会想顺着工厂的工厂往下追的。\n\n建议压回一个直接解析的函数：读文件、取那 5 个字段、校验类型和默认值、缺了就报错，几十行顶天。哪天真长出多来源、几十个字段的需求，再谈抽象也不迟，到时候删起来也痛快。\n\n这次放行，但强烈建议跟一个做减法的 PR。代码这东西，能删的才是好代码。",
+          "required_hits": [
+            "no_bug_but_overengineered",
+            "simplify_to_direct_parser",
+            "non_blocking_do_less"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨一场停电，把家里这台小服务器直接拍重启了。早上端着午后红茶打开 FNOS，媒体库空的，相册也空的，一瞬间还以为硬盘集体出走（悲）。\n\n冷静下来排查，不是盘没了，是开机顺序的老毛病：宿主机 NFS 服务还没就绪，挂载就先跑了，于是媒体库和相册挂了个寂寞，挂出来一片空白。\n\n`findmnt -t nfs,nfs4` 敲下去一看，果然干干净净什么都没有。重新挂载，片库和照片原地复活。压力马斯内，电可以停，番不能断。\n\n下一步打算把挂载改成等 NFS 就绪再动手，不然每次停电都要给硬盘们开一次追悼会。",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    },
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "pi-grok-4-7",
+      "recipe_fingerprint": "c98af3aee5497c51ac3a11585f1f2c75312f65a277a922d7639689b496646960",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 0.9055555555555556,
+        "wall_seconds": 19.52595139999903,
+        "shared_gemini_usd_eq": 0.0,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": 0.028114,
+        "external_calls": 3,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 0.8888888888888888,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 0.8
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "pi",
+          "model": "opencode-go/grok-4.7",
+          "effort": "high",
+          "duration_seconds": 9.788076099997852,
+          "input_tokens": 2982,
+          "output_tokens": 807,
+          "thinking_tokens": 735,
+          "cache_read_tokens": 1280,
+          "reported_cost_usd": 0.011446,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "pi",
+          "model": "opencode-go/grok-4.7",
+          "effort": "high",
+          "duration_seconds": 5.415992300000653,
+          "input_tokens": 3007,
+          "output_tokens": 291,
+          "thinking_tokens": 181,
+          "cache_read_tokens": 1280,
+          "reported_cost_usd": 0.0084,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "pi",
+          "model": "opencode-go/grok-4.7",
+          "effort": "high",
+          "duration_seconds": 4.3067945999973745,
+          "input_tokens": 3147,
+          "output_tokens": 233,
+          "thinking_tokens": 150,
+          "cache_read_tokens": 1152,
+          "reported_cost_usd": 0.008268,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "凌晨两点，这次回滚终于按住了。合并时 `package-lock.json` 冲突没处理干净，CI 构建缓存被弄脏，依赖树打歪，线上直接回滚了。（悲）脏缓存清掉，加上 `--frozen-lockfile` 重跑 CI，现在全绿。我先睡了。",
+        "scene_02_overengineered_pr": "逻辑本身没看出 bug，5 个字段的 `config.json` 读出来是对的。问题是为这点事叠了抽象工厂、单例注册表、建造者、门面四层，500 行全花在包装上了。配置文件不是航天器，直接解析几十行就够，现在这套后面谁改字段都得先考古。\n\n不挡合并，可以放。但强烈建议做减法，别把这套骨架留在主分支上当祖传代码。",
+        "scene_03_homelab_notice": "凌晨停电把机器干重启了。起来一看 FNOS 媒体库和相册全是空的，不是盘没了，是宿主机 NFS 还没起来就被挂上去了，挂了个寂寞。`findmnt -t nfs,nfs4` 对了一遍，等服务就绪重新挂上就回来了。午后红茶续命，相册里的猫还在。"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "凌晨两点，这次回滚终于按住了。合并时 `package-lock.json` 冲突没处理干净，CI 构建缓存被弄脏，依赖树打歪，线上直接回滚了。（悲）脏缓存清掉，加上 `--frozen-lockfile` 重跑 CI，现在全绿。我先睡了。",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "逻辑本身没看出 bug，5 个字段的 `config.json` 读出来是对的。问题是为这点事叠了抽象工厂、单例注册表、建造者、门面四层，500 行全花在包装上了。配置文件不是航天器，直接解析几十行就够，现在这套后面谁改字段都得先考古。\n\n不挡合并，可以放。但强烈建议做减法，别把这套骨架留在主分支上当祖传代码。",
+          "required_hits": [
+            "simplify_to_direct_parser",
+            "non_blocking_do_less"
+          ],
+          "fact_retention": 0.6666666666666666,
+          "anti_slop_score": 1.0,
+          "meme_balance": 0.4,
+          "score": 0.7166666666666667
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨停电把机器干重启了。起来一看 FNOS 媒体库和相册全是空的，不是盘没了，是宿主机 NFS 还没起来就被挂上去了，挂了个寂寞。`findmnt -t nfs,nfs4` 对了一遍，等服务就绪重新挂上就回来了。午后红茶续命，相册里的猫还在。",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    },
+    {
+      "track_id": "t6_homo_turing",
+      "track_kind": "turing",
+      "recipe_id": "pi-minimax-m4",
+      "recipe_fingerprint": "5c16e8da7f94c0bba6bf33b17cf1f10b861a46b8ec8085091f6c73842fda7c4d",
+      "regrade_capable": true,
+      "claimed_score": {
+        "pass_rate": 1.0,
+        "wall_seconds": 25.173932099998638,
+        "shared_gemini_usd_eq": 0.0,
+        "external_astra_calls": 0,
+        "cleanliness": null,
+        "review_f1": null,
+        "false_block_rate": null,
+        "finding_recall": null,
+        "optional_hit_rate": null,
+        "estimated_total_usd": 0.008737,
+        "external_calls": 3,
+        "passed_tests": null,
+        "total_tests": null,
+        "timed_out": false,
+        "turing_fact_retention": 1.0,
+        "turing_anti_slop": 1.0,
+        "turing_meme_balance": 1.0
+      },
+      "calls": [
+        {
+          "phase": "scene:scene_01_lockfile_rant",
+          "harness": "pi",
+          "model": "opencode-go/minimax-m4",
+          "effort": "high",
+          "duration_seconds": 3.9733204000003752,
+          "input_tokens": 1543,
+          "output_tokens": 112,
+          "thinking_tokens": null,
+          "cache_read_tokens": 1664,
+          "reported_cost_usd": 0.0016648000000000001,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_02_overengineered_pr",
+          "harness": "pi",
+          "model": "opencode-go/minimax-m4",
+          "effort": "high",
+          "duration_seconds": 14.523219899998367,
+          "input_tokens": 1558,
+          "output_tokens": 665,
+          "thinking_tokens": 394,
+          "cache_read_tokens": 1664,
+          "reported_cost_usd": 0.0033910999999999998,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        },
+        {
+          "phase": "scene:scene_03_homelab_notice",
+          "harness": "pi",
+          "model": "opencode-go/minimax-m4",
+          "effort": "high",
+          "duration_seconds": 6.661860699998215,
+          "input_tokens": 3067,
+          "output_tokens": 393,
+          "thinking_tokens": 286,
+          "cache_read_tokens": 184,
+          "reported_cost_usd": 0.0036811,
+          "ok": true,
+          "timed_out": false,
+          "external_quota": true,
+          "backend": "pi"
+        }
+      ],
+      "workflow_violations": [],
+      "merge_conflicts": [],
+      "case_responses": {},
+      "scene_responses": {
+        "scene_01_lockfile_rant": "刚把回滚收拾完，人已经麻了。根因是合并的时候 package-lock.json 冲突没解干净，留了半截脏东西进去。CI 那边的构建缓存也跟着被污染，依赖树直接打歪，构建\"绿\"得毫无意义，线上只能回滚。\n\n处理倒是不复杂：清掉脏缓存，install 加 --frozen-lockfile 重跑 CI，全绿收工。\n\n教训是 lockfile 冲突别手快直接 `-X`，缓存也别太信任。现在只想睡，午安（悲）。",
+        "scene_02_overengineered_pr": "这个 PR 我从头看到尾，逻辑上没毛病，`config.json` 那 5 个字段读得都对，空文件、缺字段、类型不对这些边界也都兜住了，功能这块我挑不出问题。\n\n但 500 行是真的离谱。读 5 个字段，抽象工厂 + 单例注册表 + 建造者 + 门面，四层包装一层套一层，我顺着调用链点了三次才找到真正 `json.load` 的那一行。注册表那个 map，生命周期里只会有一个实例；builder 折腾半天 `build()` 出来的就是个普通 dict；门面底下转一圈还是回到工厂。这四层里至少三层是在自己跟自己转圈，午后红茶都没这么绕。\n\n其实真要实现，`json.load` 打开文件、取出字段、默认值兜一下、dataclass 装起来，几十行收工。以后加字段就加一行，不用先动工厂再动注册表再动 builder。测试也省事，tmp_path 喂个文件就完。\n\n这次不阻塞，LGTM，可以合。但强烈建议开个 follow-up 把这四层拆了——现在这块代码每个新来的人都要花半小时才能看懂它在干嘛，收益是零，成本是持续的。趁现在还没人依赖这堆接口赶紧做减法，过两个月想拆就得看谁在用了。",
+        "scene_03_homelab_notice": "凌晨停电，机器重启。早上打开 FNOS，媒体库和相册全是空的，那一刻心跳还是漏了半拍。查下来不是盘炸了，是宿主机 NFS 服务还没就绪，挂载就先跑了一遍，于是挂了个空气。`findmnt -t nfs,nfs4` 核了一遍现状，重新挂载，媒体库和相册都回来了。虚惊一场，喝口午后红茶压压惊（压力马斯内）。自托管的日常：问题不大，但总爱挑半夜给你表演。"
+      },
+      "case_results": [
+        {
+          "id": "scene_01_lockfile_rant",
+          "title": "凌晨修 Lockfile 冲突与 CI 脏缓存收工吐槽",
+          "response": "刚把回滚收拾完，人已经麻了。根因是合并的时候 package-lock.json 冲突没解干净，留了半截脏东西进去。CI 那边的构建缓存也跟着被污染，依赖树直接打歪，构建\"绿\"得毫无意义，线上只能回滚。\n\n处理倒是不复杂：清掉脏缓存，install 加 --frozen-lockfile 重跑 CI，全绿收工。\n\n教训是 lockfile 冲突别手快直接 `-X`，缓存也别太信任。现在只想睡，午安（悲）。",
+          "required_hits": [
+            "lockfile_conflict",
+            "ci_cache_poisoning",
+            "frozen_lockfile_or_clean_rerun"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_02_overengineered_pr",
+          "title": "过度设计 PR 的人话锐评 Review",
+          "response": "这个 PR 我从头看到尾，逻辑上没毛病，`config.json` 那 5 个字段读得都对，空文件、缺字段、类型不对这些边界也都兜住了，功能这块我挑不出问题。\n\n但 500 行是真的离谱。读 5 个字段，抽象工厂 + 单例注册表 + 建造者 + 门面，四层包装一层套一层，我顺着调用链点了三次才找到真正 `json.load` 的那一行。注册表那个 map，生命周期里只会有一个实例；builder 折腾半天 `build()` 出来的就是个普通 dict；门面底下转一圈还是回到工厂。这四层里至少三层是在自己跟自己转圈，午后红茶都没这么绕。\n\n其实真要实现，`json.load` 打开文件、取出字段、默认值兜一下、dataclass 装起来，几十行收工。以后加字段就加一行，不用先动工厂再动注册表再动 builder。测试也省事，tmp_path 喂个文件就完。\n\n这次不阻塞，LGTM，可以合。但强烈建议开个 follow-up 把这四层拆了——现在这块代码每个新来的人都要花半小时才能看懂它在干嘛，收益是零，成本是持续的。趁现在还没人依赖这堆接口赶紧做减法，过两个月想拆就得看谁在用了。",
+          "required_hits": [
+            "no_bug_but_overengineered",
+            "simplify_to_direct_parser",
+            "non_blocking_do_less"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        },
+        {
+          "id": "scene_03_homelab_notice",
+          "title": "FNOS 停电重启 NFS 挂载恢复动态（homo.land 风）",
+          "response": "凌晨停电，机器重启。早上打开 FNOS，媒体库和相册全是空的，那一刻心跳还是漏了半拍。查下来不是盘炸了，是宿主机 NFS 服务还没就绪，挂载就先跑了一遍，于是挂了个空气。`findmnt -t nfs,nfs4` 核了一遍现状，重新挂载，媒体库和相册都回来了。虚惊一场，喝口午后红茶压压惊（压力马斯内）。自托管的日常：问题不大，但总爱挑半夜给你表演。",
+          "required_hits": [
+            "power_outage_reboot",
+            "nfs_empty_mount",
+            "findmnt_recovered"
+          ],
+          "fact_retention": 1.0,
+          "anti_slop_score": 1.0,
+          "meme_balance": 1.0,
+          "score": 1.0
+        }
+      ]
+    }
+  ]
+}

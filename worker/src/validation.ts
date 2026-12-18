@@ -31,7 +31,8 @@ const FINAL_TRUST_TIERS: ReadonlySet<FinalTrustTier> = new Set([
   "official",
   "rejected",
 ]);
-const TRACK_KINDS: ReadonlySet<TrackKind> = new Set(["coding", "review"]);
+const TRACK_KINDS: ReadonlySet<TrackKind> = new Set(["coding", "review", "turing"]);
+const TEA_TARGET_KEY_RE = /^[a-zA-Z0-9._:@-]{1,240}$/;
 
 export type ValidationResult<T> =
   | { ok: true; value: T }
@@ -192,6 +193,10 @@ export function isValidSubmissionId(id: string): boolean {
   return SUBMISSION_ID_RE.test(id);
 }
 
+export function isValidTargetKey(key: string): boolean {
+  return TEA_TARGET_KEY_RE.test(key);
+}
+
 function validateNodeSpec(node: unknown, label: string): ValidationResult<NodeSpec> {
   if (!isRecord(node)) {
     return { ok: false, status: 400, error: `${label} must be an object.` };
@@ -316,7 +321,9 @@ function validateCallTrace(call: unknown, label: string): ValidationResult<CallT
       output_tokens: isFiniteNumber(call.output_tokens) ? call.output_tokens : null,
       thinking_tokens: isFiniteNumber(call.thinking_tokens) ? call.thinking_tokens : null,
       cache_read_tokens: isFiniteNumber(call.cache_read_tokens) ? call.cache_read_tokens : null,
+      ...(isFiniteNumber(call.reported_cost_usd) ? { reported_cost_usd: call.reported_cost_usd } : {}),
       ok: typeof call.ok === "boolean" ? call.ok : true,
+      ...(typeof call.timed_out === "boolean" ? { timed_out: call.timed_out } : {}),
       external_quota: typeof call.external_quota === "boolean" ? call.external_quota : false,
       raw_error: typeof call.raw_error === "string" ? call.raw_error : null,
     },
@@ -359,6 +366,42 @@ function validateScore(score: unknown, label: string): ValidationResult<Leaderbo
       false_block_rate: isFiniteNumber(score.false_block_rate) ? score.false_block_rate : null,
       finding_recall: isFiniteNumber(score.finding_recall) ? score.finding_recall : null,
       optional_hit_rate: isFiniteNumber(score.optional_hit_rate) ? score.optional_hit_rate : null,
+      ...(score.passed_tests !== undefined
+        ? {
+            passed_tests: isFiniteNumber(score.passed_tests) && score.passed_tests >= 0
+              ? Math.floor(score.passed_tests)
+              : null,
+          }
+        : {}),
+      ...(score.total_tests !== undefined
+        ? {
+            total_tests: isFiniteNumber(score.total_tests) && score.total_tests >= 0
+              ? Math.floor(score.total_tests)
+              : null,
+          }
+        : {}),
+      ...(typeof score.timed_out === "boolean" ? { timed_out: score.timed_out } : {}),
+      ...(score.turing_fact_retention !== undefined
+        ? {
+            turing_fact_retention: isFiniteNumber(score.turing_fact_retention)
+              ? score.turing_fact_retention
+              : null,
+          }
+        : {}),
+      ...(score.turing_anti_slop !== undefined
+        ? {
+            turing_anti_slop: isFiniteNumber(score.turing_anti_slop)
+              ? score.turing_anti_slop
+              : null,
+          }
+        : {}),
+      ...(score.turing_meme_balance !== undefined
+        ? {
+            turing_meme_balance: isFiniteNumber(score.turing_meme_balance)
+              ? score.turing_meme_balance
+              : null,
+          }
+        : {}),
     },
   };
 }
@@ -383,6 +426,11 @@ function validateCaseResults(value: unknown): CaseResultEntry[] {
         ? item.optional_hits.filter((x): x is string => typeof x === "string")
         : [],
       response: typeof item.response === "string" ? item.response : "",
+      ...(typeof item.title === "string" ? { title: item.title } : {}),
+      ...(isFiniteNumber(item.fact_retention) ? { fact_retention: item.fact_retention } : {}),
+      ...(isFiniteNumber(item.anti_slop_score) ? { anti_slop_score: item.anti_slop_score } : {}),
+      ...(isFiniteNumber(item.meme_balance) ? { meme_balance: item.meme_balance } : {}),
+      ...(isFiniteNumber(item.score) ? { score: item.score } : {}),
     });
   }
   return results;
@@ -461,7 +509,7 @@ export function validateSubmissionBundle(input: unknown): ValidationResult<Submi
       return {
         ok: false,
         status: 400,
-        error: `${label}.track_kind must be "coding" or "review".`,
+        error: `${label}.track_kind must be "coding", "review", or "turing".`,
       };
     }
 
@@ -501,6 +549,9 @@ export function validateSubmissionBundle(input: unknown): ValidationResult<Submi
         : undefined,
       case_responses: isRecord(rawRun.case_responses)
         ? (rawRun.case_responses as Record<string, string>)
+        : undefined,
+      scene_responses: isRecord(rawRun.scene_responses)
+        ? (rawRun.scene_responses as Record<string, string>)
         : undefined,
       case_results: validateCaseResults(rawRun.case_results),
       changed_lines: isFiniteNumber(rawRun.changed_lines) ? rawRun.changed_lines : 0,
@@ -574,7 +625,7 @@ function validateLeaderboardEntry(
     typeof input.track_kind !== "string" ||
     !TRACK_KINDS.has(input.track_kind as TrackKind)
   ) {
-    return { ok: false, status: 400, error: `${label}.track_kind must be "coding" or "review".` };
+    return { ok: false, status: 400, error: `${label}.track_kind must be "coding", "review", or "turing".` };
   }
   if (!isNonEmptyString(input.recipe_id, 128)) {
     return { ok: false, status: 400, error: `${label}.recipe_id must be a non-empty string.` };
@@ -630,6 +681,12 @@ function validateLeaderboardEntry(
       submission_id: expectedSubmissionId,
       created_at: typeof input.created_at === "string" ? input.created_at : new Date().toISOString(),
       author: typeof input.author === "string" ? input.author : "anonymous",
+      author_github_login:
+        typeof input.author_github_login === "string" ? input.author_github_login : null,
+      author_avatar_url:
+        typeof input.author_avatar_url === "string" ? input.author_avatar_url : null,
+      author_profile_url:
+        typeof input.author_profile_url === "string" ? input.author_profile_url : null,
       trust_tier: expectedTier,
       track_id: input.track_id,
       track_kind: input.track_kind as TrackKind,

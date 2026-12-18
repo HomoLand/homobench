@@ -1,6 +1,17 @@
 export type TrustTier = 'pending' | 'diff-verified' | 'official' | 'rejected';
 
-export type TrackKind = 'coding' | 'review';
+export type TrackKind = 'coding' | 'review' | 'turing';
+
+export type ThemeMode = 'tea' | 'vhs';
+
+export type EffortLevel =
+  | 'off'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+  | 'max';
 
 export type Topology =
   | 'solo'
@@ -54,6 +65,13 @@ export interface EntryScore {
   false_block_rate: number | null;
   finding_recall: number | null;
   optional_hit_rate: number | null;
+  passed_tests?: number | null;
+  total_tests?: number | null;
+  timed_out?: boolean;
+  turing_fact_retention?: number | null;
+  turing_anti_slop?: number | null;
+  turing_meme_balance?: number | null;
+  turing_score?: number | null;
 }
 
 export interface CallTrace {
@@ -76,6 +94,12 @@ export interface CaseResult {
   required_hits: string[];
   optional_hits: string[];
   response?: string;
+  scene_id?: string;
+  title?: string;
+  fact_retention?: number | null;
+  anti_slop_score?: number | null;
+  meme_balance?: number | null;
+  score?: number | null;
 }
 
 export interface LeaderboardEntry {
@@ -83,6 +107,9 @@ export interface LeaderboardEntry {
   submission_id: string;
   created_at: string;
   author: string;
+  author_github_login?: string | null;
+  author_avatar_url?: string | null;
+  author_profile_url?: string | null;
   trust_tier: TrustTier;
   track_id: string;
   track_kind: TrackKind;
@@ -95,6 +122,9 @@ export interface LeaderboardEntry {
   recipe: RecipeSpec;
   submission_count: number;
   score: EntryScore;
+  passed_tests?: number | null;
+  total_tests?: number | null;
+  timed_out?: boolean;
   trace_notice: string;
   changed_lines: number;
   reference_diff_lines: number;
@@ -118,6 +148,79 @@ export interface SubmissionAcceptedResponse {
   trust_tier: TrustTier;
 }
 
+export interface AuthUser {
+  github_id: string;
+  github_login: string;
+  avatar_url: string;
+  profile_url: string;
+}
+
+export interface AuthStatus {
+  authenticated: boolean;
+  user: AuthUser | null;
+  oauth_configured: boolean;
+  mode: 'api' | 'static';
+}
+
+export interface TeaMapStatus {
+  counts: Record<string, number>;
+  total: number;
+  mode: 'api' | 'static';
+}
+
+export interface TeaStatus {
+  target_key: string;
+  count: number;
+  total: number;
+  mode: 'api' | 'static';
+}
+
+export interface TuringRevealInfo {
+  entry_id: string;
+  recipe_name: string;
+  harnesses: string[];
+  models: string[];
+  author: string;
+  author_github_login?: string | null;
+  author_avatar_url?: string | null;
+  author_profile_url?: string | null;
+  fact_retention?: number | null;
+  anti_slop_score?: number | null;
+  meme_balance?: number | null;
+  overall_score?: number | null;
+}
+
+export interface TuringMatchup {
+  matchup_id: string;
+  scene_id: string;
+  scene_title: string;
+  scene_prompt: string;
+  left: { slot: 'A'; text: string };
+  right: { slot: 'B'; text: string };
+  reveal_token?: string;
+  source: 'api' | 'static' | 'demo';
+  _localReveal?: {
+    A: TuringRevealInfo;
+    B: TuringRevealInfo;
+  };
+}
+
+export interface TuringVoteStats {
+  total_votes: number;
+  left_votes: number;
+  right_votes: number;
+}
+
+export interface TuringVoteResponse {
+  choice: 'A' | 'B';
+  revealed: {
+    A: TuringRevealInfo;
+    B: TuringRevealInfo;
+  };
+  stats: TuringVoteStats;
+  source: 'api' | 'static' | 'demo';
+}
+
 export interface LoadResult {
   payload: LeaderboardPayload;
   mode: 'api' | 'static';
@@ -138,4 +241,5 @@ export type SortColumn =
   | 'estimated_total_usd'
   | 'cleanliness'
   | 'review_f1'
-  | 'trust_tier';
+  | 'trust_tier'
+  | 'tea';

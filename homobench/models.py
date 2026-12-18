@@ -70,6 +70,18 @@ class ReviewCase:
 
 
 @dataclass(frozen=True)
+class TuringScene:
+    id: str
+    title: str
+    prompt: str
+    required_facts: tuple[Finding, ...]
+    meme_keywords: tuple[str, ...]
+    spam_keywords: tuple[str, ...]
+    min_chars: int
+    max_chars: int
+
+
+@dataclass(frozen=True)
 class TrackSpec:
     root: Path
     id: str
@@ -85,6 +97,7 @@ class TrackSpec:
     parallel_slices: tuple[SliceSpec, ...] = ()
     scout_dirs: tuple[str, ...] = ()
     cases: tuple[ReviewCase, ...] = ()
+    scenes: tuple[TuringScene, ...] = ()
 
 
 @dataclass
@@ -117,6 +130,7 @@ class AgentCallResult:
     phase: str = ""
     harness: str = ""
     effort: str | None = None
+    reported_cost_usd: float | None = None
 
 
 CallTrace = AgentCallResult
@@ -161,6 +175,12 @@ class Score:
     optional_hit_rate: float | None = None
     estimated_total_usd: float | None = None
     external_calls: int = 0
+    passed_tests: int | None = None
+    total_tests: int | None = None
+    timed_out: bool = False
+    turing_fact_retention: float | None = None
+    turing_anti_slop: float | None = None
+    turing_meme_balance: float | None = None
 
 
 @dataclass
@@ -174,12 +194,24 @@ class CaseResult:
 
 
 @dataclass
+class SceneResult:
+    id: str
+    title: str
+    response: str
+    required_hits: list[str]
+    fact_retention: float
+    anti_slop_score: float
+    meme_balance: float
+    score: float
+
+
+@dataclass
 class RunReport:
     track: str
     workflow: str
     score: Score
     calls: list[AgentCallResult] = field(default_factory=list)
-    cases: list[CaseResult] = field(default_factory=list)
+    cases: list[CaseResult | SceneResult] = field(default_factory=list)
     hidden: TestResult | None = None
     smoke: TestResult | None = None
     changed_paths: list[str] = field(default_factory=list)
@@ -202,6 +234,9 @@ class SubmissionBundle(TypedDict):
     submission_id: str
     created_at: str
     author: str
+    author_github_login: NotRequired[str]
+    author_avatar_url: NotRequired[str]
+    author_profile_url: NotRequired[str]
     notes: str
     mock: bool
     trust_tier: str

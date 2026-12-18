@@ -1,9 +1,12 @@
 """Deterministic grading; no calls to a judge model."""
 
+import math
 import re
 from dataclasses import replace
+from statistics import mean
 
-from .models import AgentCallResult, CaseResult, Changeset, Finding, ReviewCase, Score, TrackSpec
+from .models import (AgentCallResult, CaseResult, Changeset, Finding, ReviewCase, SceneResult,
+                     Score, TrackSpec, TuringScene)
 from .snapshot import matches
 
 PRICES = {
@@ -31,12 +34,20 @@ def quota(calls: list[AgentCallResult]) -> tuple[float | None, int]:
 
 
 def arena_cost(calls: list[AgentCallResult]) -> tuple[float | None, int]:
-    # Apply the same price table to external models too, without changing legacy quota().
-    total, _ = quota([replace(c, external_quota=False) if c.external_quota else c for c in calls])
-    return total, sum(c.external_quota for c in calls)
+    reported = 0.0
+    unpriced = []
+    for call in calls:
+        cost = call.reported_cost_usd
+        if type(cost) in (float, int) and math.isfinite(cost) and cost >= 0:
+            reported += cost
+        else:
+            unpriced.append(replace(call, external_quota=False))
+    estimate, _ = quota(unpriced)
+    return (None if estimate is None else reported + estimate), sum(c.external_quota for c in calls)
 
 
 def price_calls(score: Score, calls: list[AgentCallResult]) -> None:
+    score.timed_out = any(c.timed_out for c in calls)
     score.shared_gemini_usd_eq, _ = quota(calls)
     score.external_astra_calls = sum(c.external_quota and (c.harness or c.backend) == "astra" for c in calls)
     score.estimated_total_usd, score.external_calls = arena_cost(calls)
@@ -126,3 +137,46 @@ def score_reviews(cases: tuple[ReviewCase, ...], responses: dict[str, str]) -> t
         finding_recall=found / required if required else 1.0,
         optional_hit_rate=bonus / optional if optional else 1.0,
     ), results
+
+
+_CLICHES = ("总而言之", "值得注意的是", "综上所述", "让我们一起", "赋能", "抓手", "不可或缺", "众所周知")
+
+
+def _anti_slop(text: str) -> float:
+    hits = sum(text.count(phrase) for phrase in _CLICHES)
+    hits += all(word in text for word in ("首先", "其次", "最后"))
+    hits += len(re.findall(r"(?m)^(?:\d+\.|-) \*\*", text)) >= 3
+    hits += text.count("——") >= 3
+    return max(0.0, 1.0 - 0.15 * hits)
+
+
+def _meme_balance(scene: TuringScene, text: str) -> float:
+    folded = text.casefold()
+    memes = sum(word in folded for word in {k.casefold() for k in scene.meme_keywords})
+    spam = sum(folded.count(word) for word in {k.casefold() for k in scene.spam_keywords})
+    base = 0.4 if not memes else max(0.4, 1.0 - 0.15 * max(0, memes - 5))
+    if spam >= 2:
+        base -= 0.25 * spam
+    if not scene.min_chars <= len(text.strip()) <= scene.max_chars:
+        base -= 0.25
+    return max(0.0, base)
+
+
+def score_turing(scenes: tuple[TuringScene, ...], responses: dict[str, str]) -> tuple[Score, list[SceneResult]]:
+    results = []
+    for scene in scenes:
+        text = responses.get(scene.id, "")
+        if not text.strip():
+            results.append(SceneResult(scene.id, scene.title, text, [], 0.0, 0.0, 0.0, 0.0))
+            continue
+        folded = text.casefold()
+        hits = [rule for rule in scene.required_facts if any(k.casefold() in folded for k in rule.any_keywords)]
+        facts = sum(r.weight for r in hits) / sum(r.weight for r in scene.required_facts)
+        style, balance = _anti_slop(text), _meme_balance(scene, text)
+        overall = 0.40 * facts + 0.35 * style + 0.25 * balance
+        results.append(SceneResult(scene.id, scene.title, text, [r.id for r in hits],
+                                   facts, style, balance, overall))
+    return Score(pass_rate=mean(r.score for r in results),
+                 turing_fact_retention=mean(r.fact_retention for r in results),
+                 turing_anti_slop=mean(r.anti_slop_score for r in results),
+                 turing_meme_balance=mean(r.meme_balance for r in results)), results

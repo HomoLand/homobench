@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "id": "codex-astra-max",
+  "name": "Codex Astra Max",
+  "author": "HomoBench Official",
+  "description": "Solo Astra at max effort via Codex.",
+  "topology": "solo",
+  "nodes": {
+    "code": { "harness": "codex", "model": "gpt-6.3-astra", "effort": "max" }
+  },
+  "reviewers": []
+}

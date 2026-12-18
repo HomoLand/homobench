@@ -11,8 +11,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .adapters import run_process
-from .models import Finding, ReviewCase, SliceSpec, TestResult, TrackSpec
-from .scoring import cleanliness, score_reviews
+from .models import Finding, ReviewCase, SliceSpec, TestResult, TrackSpec, TuringScene
+from .scoring import cleanliness, score_reviews, score_turing
 from .snapshot import (IGNORE, apply_changes, diff, matches, reference_changes, snapshot,
                        source_hash, temporary_dir)
 
@@ -91,16 +91,35 @@ def _cases(root: Path, data: dict) -> tuple[ReviewCase, ...]:
     return tuple(cases)
 
 
+def _scenes(root: Path, data: dict) -> tuple[TuringScene, ...]:
+    scenes = []
+    for item in _records(data.get("scenes"), "scenes"):
+        name = item["id"]
+        facts = _findings(item, "required_facts")
+        _require(facts, f"No required facts: {name}")
+        low, high = item.get("min_chars"), item.get("max_chars")
+        _require(type(low) is int and type(high) is int and 0 <= low <= high, f"Invalid length bounds: {name}")
+        _require((root / "reference_responses" / f"{name}.md").is_file(), f"Missing golden response: {name}")
+        scenes.append(TuringScene(name, _text(item.get("title"), "title"), _text(item.get("prompt"), "prompt"),
+                                  facts, _strings(item.get("meme_keywords"), "meme_keywords"),
+                                  _strings(item.get("spam_keywords"), "spam_keywords"), low, high))
+    _require(scenes, "No turing scenes")
+    return tuple(scenes)
+
+
 def load_track(root: Path) -> TrackSpec:
     root = root.resolve()
     data = json.loads((root / "track.json").read_text(encoding="utf-8-sig"))
     _require(isinstance(data, dict) and data.get("id") == root.name, "Track id must match directory")
-    _require(data.get("kind") in ("coding", "review"), "Invalid track kind")
-    if root.name in ("t1_state_machine", "t2_parallel_hub", "t3_repo_debug", "t4_review_audit"):
-        expected = "review" if root.name == "t4_review_audit" else "coding"
+    _require(data.get("kind") in ("coding", "review", "turing"), "Invalid track kind")
+    expected = {"t1_state_machine": "coding", "t2_parallel_hub": "coding", "t3_repo_debug": "coding",
+                "t4_review_audit": "review", "t5_mini_kv_engine": "coding", "t6_homo_turing": "turing"}.get(root.name)
+    if expected:
         _require(data["kind"] == expected, f"{root.name} must be a {expected} track")
     prompt = _text((root / "prompt.md").read_text(encoding="utf-8-sig"), "prompt.md")
     common = (root, root.name, _text(data.get("title"), "title"), data["kind"], prompt)
+    if data["kind"] == "turing":
+        return TrackSpec(*common, description=_text(data.get("description"), "description"), scenes=_scenes(root, data))
     if data["kind"] == "review":
         cases = _cases(root, data)
         _require(not any(case.id in prompt for case in cases), "Case id leaked in review prompt")
@@ -266,8 +285,17 @@ def golden_review(track: TrackSpec, case: ReviewCase) -> str:
     return (track.root / "reference_reviews" / f"{case.id}.md").read_text(encoding="utf-8-sig")
 
 
+def golden_response(track: TrackSpec, scene: TuringScene) -> str:
+    return (track.root / "reference_responses" / f"{scene.id}.md").read_text(encoding="utf-8-sig")
+
+
 def verify_track(track: TrackSpec) -> str:
     with check_source(track):
+        if track.kind == "turing":
+            score, results = score_turing(track.scenes, {s.id: golden_response(track, s) for s in track.scenes})
+            _require(score.pass_rate >= 0.85 and score.turing_fact_retention == 1 and score.turing_anti_slop >= 0.9,
+                     f"Golden response mismatch: {score}")
+            return f"{len(results)} golden responses, score={score.pass_rate:.2%}"
         if track.kind == "review":
             score, results = score_reviews(track.cases, {c.id: golden_review(track, c) for c in track.cases})
             _require(score.pass_rate == score.finding_recall == score.optional_hit_rate == 1,

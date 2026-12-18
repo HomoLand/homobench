@@ -1,11 +1,18 @@
 /**
- * Strict TypeScript contracts for HomoBench Arena v0.2 Cloudflare Worker.
- * Matches SPEC_ARENA.md Section 5 (LeaderboardPayload) and Section 6 (Worker API).
+ * Strict TypeScript contracts for HomoBench Arena v0.3 Cloudflare Worker.
+ * Matches SPEC_ARENA.md Section 5/6 and SPEC_V3.md upgrades.
  */
 
 export type TrustTier = "pending" | "diff-verified" | "official" | "rejected";
 export type FinalTrustTier = "diff-verified" | "official" | "rejected";
-export type TrackKind = "coding" | "review";
+export type TrackKind = "coding" | "review" | "turing";
+
+export interface AuthenticatedUser {
+  github_id: string;
+  github_login: string;
+  avatar_url: string;
+  profile_url: string;
+}
 
 export interface TrackInfo {
   id: string;
@@ -44,6 +51,12 @@ export interface LeaderboardScore {
   false_block_rate: number | null;
   finding_recall: number | null;
   optional_hit_rate: number | null;
+  passed_tests?: number | null;
+  total_tests?: number | null;
+  timed_out?: boolean;
+  turing_fact_retention?: number | null;
+  turing_anti_slop?: number | null;
+  turing_meme_balance?: number | null;
 }
 
 export interface CallTrace {
@@ -57,7 +70,9 @@ export interface CallTrace {
   output_tokens: number | null;
   thinking_tokens: number | null;
   cache_read_tokens?: number | null;
+  reported_cost_usd?: number | null;
   ok: boolean;
+  timed_out?: boolean;
   external_quota: boolean;
   raw_error?: string | null;
 }
@@ -69,6 +84,11 @@ export interface CaseResultEntry {
   required_hits: string[];
   optional_hits: string[];
   response: string;
+  title?: string;
+  fact_retention?: number | null;
+  anti_slop_score?: number | null;
+  meme_balance?: number | null;
+  score?: number | null;
 }
 
 export interface LeaderboardEntry {
@@ -76,6 +96,9 @@ export interface LeaderboardEntry {
   submission_id: string;
   created_at: string;
   author: string;
+  author_github_login?: string | null;
+  author_avatar_url?: string | null;
+  author_profile_url?: string | null;
   trust_tier: TrustTier;
   track_id: string;
   track_kind: TrackKind;
@@ -121,6 +144,7 @@ export interface BundleRun {
     deleted?: string[];
   };
   case_responses?: Record<string, string>;
+  scene_responses?: Record<string, string>;
   case_results?: CaseResultEntry[];
   changed_lines?: number;
   reference_diff_lines?: number;
@@ -152,6 +176,9 @@ export interface SubmissionRow {
   id: string;
   bundle_sha256: string;
   author: string;
+  author_github_login: string | null;
+  author_avatar_url: string | null;
+  author_profile_url: string | null;
   trust_tier: TrustTier;
   created_at: string;
   verified_at: string | null;
@@ -173,7 +200,29 @@ export interface EntryRow {
   pass_rate: number;
   wall_seconds: number;
   estimated_total_usd: number | null;
+  passed_tests: number | null;
+  total_tests: number | null;
+  timed_out: number;
+  author_github_login: string | null;
+  author_avatar_url: string | null;
+  author_profile_url: string | null;
   payload_json: string;
+}
+
+export interface TeaOfferingRow {
+  target_key: string;
+  count: number;
+  updated_at: string;
+}
+
+export interface TuringVoteRow {
+  id: string;
+  scene_id: string;
+  left_entry_id: string;
+  right_entry_id: string;
+  winner_entry_id: string;
+  voter_key: string;
+  created_at: string;
 }
 
 /* Minimal structural Cloudflare Workers runtime bindings (mirrors wrangler.jsonc) */
@@ -241,15 +290,25 @@ export interface SubtleCryptoTimingSafe extends SubtleCrypto {
  * - GITHUB_DISPATCH_TOKEN: Optional Wrangler secret for repository_dispatch
  * - GITHUB_REPO: Optional var ("owner/repo") for repository_dispatch
  * - PUBLIC_API_BASE: Optional var overriding callback API base URL
+ * - GITHUB_CLIENT_ID: GitHub OAuth App Client ID (Web OAuth & CLI Device Flow)
+ * - GITHUB_CLIENT_SECRET: GitHub OAuth App Client Secret (Web OAuth)
+ * - SESSION_SECRET: High-entropy HMAC-SHA256/AES-GCM signing secret for sessions, CSRF state, and Turing tokens
+ * - REQUIRE_GITHUB_AUTH: Optional var ("true" | "false") forcing GitHub auth on POST /api/submissions
  */
 export interface Env {
   DB: D1Database;
-  BUNDLES: R2Bucket;
+  BUNDLES?: R2Bucket;
   ASSETS: Fetcher;
   ADMIN_VERIFY_TOKEN?: string;
   GITHUB_DISPATCH_TOKEN?: string;
   GITHUB_REPO?: string;
   PUBLIC_API_BASE?: string;
+  STATIC_LEADERBOARD_URL?: string;
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+  SESSION_SECRET?: string;
+  REQUIRE_GITHUB_AUTH?: string;
+  ALLOW_UNAUTHENTICATED_DEV?: string;
 }
 
 export interface WorkerHandler {
