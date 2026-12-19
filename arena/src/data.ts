@@ -1,14 +1,21 @@
 import type {
   AuthStatus,
+  ChartDatum,
+  CompositeRecipeRow,
+  CompositeTrackBreakdown,
   LeaderboardEntry,
   LeaderboardPayload,
   LoadResult,
+  ModelFamily,
   SubmissionAcceptedResponse,
   TeaMapStatus,
   TeaStatus,
+  TrackKind,
+  TrustTier,
   TuringMatchup,
   TuringRevealInfo,
   TuringVoteResponse,
+  YAxisMetric,
 } from './types.ts';
 
 export const MAX_BUNDLE_BYTES = 2_097_152;
@@ -1005,4 +1012,698 @@ export function getXValue(
   xAxis: 'wall_seconds' | 'estimated_total_usd',
 ): number | null {
   return xAxis === 'wall_seconds' ? entry.score.wall_seconds : entry.score.estimated_total_usd;
+}
+
+// ---------------------------------------------------------------------------
+// HomoBench v0.4.1 Composite Bench, Family Metadata & Pure Chart Math
+// ---------------------------------------------------------------------------
+
+export const CORE_ENGINEERING_TRACKS: readonly string[] = [
+  't1_state_machine',
+  't2_parallel_hub',
+  't3_repo_debug',
+  't4_review_audit',
+  't5_mini_kv_engine',
+  't7_brownfield_feature_evolution',
+  't8_consensus_chaos_engine',
+  't9_optimizing_compiler',
+  't10_cost_query_optimizer',
+];
+
+export const TRACK_WEIGHTS: Readonly<Record<string, number>> = {
+  t1_state_machine: 1.0,
+  t2_parallel_hub: 1.0,
+  t3_repo_debug: 1.0,
+  t4_review_audit: 1.0,
+  t5_mini_kv_engine: 1.5,
+  t7_brownfield_feature_evolution: 1.5,
+  t8_consensus_chaos_engine: 1.5,
+  t9_optimizing_compiler: 3.0,
+  t10_cost_query_optimizer: 3.0,
+};
+
+export function getTrackWeight(trackId: string): number {
+  return TRACK_WEIGHTS[trackId] ?? 1.5;
+}
+
+export function compareTrackOrder(
+  a: { id: string; kind: TrackKind },
+  b: { id: string; kind: TrackKind },
+): number {
+  const aTuring = a.kind === 'turing' || a.id === 't6_homo_turing';
+  const bTuring = b.kind === 'turing' || b.id === 't6_homo_turing';
+  if (aTuring !== bTuring) return aTuring ? 1 : -1;
+  const aMatch = /^t(\d+)_/i.exec(a.id);
+  const bMatch = /^t(\d+)_/i.exec(b.id);
+  if (aMatch && bMatch) {
+    const diff = Number(aMatch[1]) - Number(bMatch[1]);
+    if (diff !== 0) return diff;
+  } else if (aMatch) {
+    return -1;
+  } else if (bMatch) {
+    return 1;
+  }
+  return a.id.localeCompare(b.id);
+}
+
+export const MODEL_FAMILY_META: Readonly<
+  Record<ModelFamily, { label: string; cssVar: string }>
+> = {
+  helium: { label: 'Helium', cssVar: '--fam-helium' },
+  astra: { label: 'Astra', cssVar: '--fam-astra' },
+  carbon: { label: 'Carbon', cssVar: '--fam-carbon' },
+  neon: { label: 'Neon', cssVar: '--fam-neon' },
+  claude: { label: 'Claude', cssVar: '--fam-claude' },
+  open: { label: 'Open', cssVar: '--fam-open' },
+  multi: { label: 'Multi', cssVar: '--fam-multi' },
+  other: { label: 'Other', cssVar: '--fam-other' },
+};
+
+export function getModelFamily(
+  models: readonly string[],
+  topology: string,
+  recipeId?: string,
+): ModelFamily {
+  if (topology !== 'solo') return 'multi';
+  const key = `${models.join(' ')} ${recipeId ?? ''}`.toLowerCase();
+  if (key.includes('helium')) return 'helium';
+  if (key.includes('astra') || key.includes('gpt-6')) return 'astra';
+  if (key.includes('carbon')) return 'carbon';
+  if (key.includes('neon')) return 'neon';
+  if (key.includes('opus') || key.includes('sonnet') || key.includes('claude')) return 'claude';
+  if (/(deepseek|qwen|kimi|glm|grok|minimax)/.test(key)) return 'open';
+  return 'other';
+}
+
+const EFFORT_SHORT_TAG: Readonly<Record<string, string>> = {
+  off: 'Off',
+  minimal: 'Min',
+  low: 'L',
+  medium: 'M',
+  high: 'H',
+  xhigh: 'XH',
+  max: 'Max',
+  mixed: 'Mix',
+};
+
+function clampLabel(text: string, maxLen = 18): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  return clean.slice(0, maxLen).trim();
+}
+
+export function shortRecipeLabel(name: string, effort: string | null): string {
+  let clean = name.replace(/\s+/g, ' ').trim();
+  if (!clean) return 'Recipe';
+
+  // Compact well-known verbose model names before stripping bare trailing effort words
+  // (prevents "Qwen4 Max" from losing "Max" as an effort token).
+  const hasParenEffort = /\s*\((off|minimal|low|medium|high|xhigh|max|mixed)\)\s*$/i.exec(clean);
+  if (hasParenEffort) {
+    clean = clean.slice(0, hasParenEffort.index).trim();
+  }
+
+  // Strip common single-harness prefixes for crisp chart labels.
+  const stripped = clean
+    .replace(/^(solo|antigravity|agy|codex|pi|opencode)\s+/i, '')
+    .trim();
+  const base = stripped || clean;
+
+  // Compact known multi-word model names first.
+  const fixedModelMatch: Array<[RegExp, string]> = [
+    [/^DeepSeek\s+V4\.1\s+Flash(?:\s+(?:off|minimal|low|medium|high|xhigh|max))?$/i, 'DeepSeek-F'],
+    [/^DeepSeek\s+V4\s+Pro(?:\s+(?:off|minimal|low|medium|high|xhigh|max))?$/i, 'DeepSeek-P'],
+    [/^Qwen4\s+Max(?:\s+(?:off|minimal|low|medium|high|xhigh|max))?$/i, 'Qwen4-Max'],
+  ];
+  for (const [re, label] of fixedModelMatch) {
+    if (re.test(base)) return label;
+  }
+
+  const wordMatch = /\s+(off|minimal|low|medium|high|xhigh|max)\s*$/i.exec(base);
+  const derivedEffort =
+    normalizeEffort(effort) ??
+    hasParenEffort?.[1].toLowerCase() ??
+    wordMatch?.[1].toLowerCase() ??
+    null;
+  const withoutEffort = wordMatch ? base.slice(0, wordMatch.index).trim() : base;
+
+  // Compact other well-known verbose model names.
+  let compact = withoutEffort
+    .replace(/DeepSeek\s+V4\.1\s+Flash/i, 'DeepSeek-F')
+    .replace(/DeepSeek\s+V4\s+Pro/i, 'DeepSeek-P')
+    .replace(/Qwen4\s+Max/i, 'Qwen4-Max')
+    .replace(/Kimi\s+K3\.1\s+Pro/i, 'Kimi-K3.1')
+    .replace(/Sonnet\s+5\.5/i, 'Sonnet5.5')
+    .replace(/Opus\s+5\.5/i, 'Opus5.5')
+    .replace(/GLM\s+5\.4/i, 'GLM-5.4')
+    .replace(/Grok\s+4\.7/i, 'Grok-4.7')
+    .replace(/MiniMax\s+M4/i, 'MiniMax-M4');
+
+  // Compact multi-agent pipeline labels such as "Neon Plan + Helium Zerg + Astra Review".
+  if (compact.includes(' + ')) {
+    compact = compact
+      .split(/\s*\+\s*/)
+      .map((part) =>
+        part
+          .replace(/\s+(plan|zerg|code|review|scout|rework)$/i, '')
+          .replace(/\s+/g, '')
+          .trim(),
+      )
+      .filter(Boolean)
+      .join('+');
+    return clampLabel(compact, 18);
+  }
+
+  const tag = derivedEffort ? EFFORT_SHORT_TAG[derivedEffort] : undefined;
+  if (tag) {
+    const withTag = `${compact}-${tag}`;
+    if (withTag.length <= 18) return withTag;
+    const maxBase = Math.max(1, 18 - tag.length - 1);
+    return `${compact.slice(0, maxBase).trim()}-${tag}`;
+  }
+
+  return clampLabel(compact, 18);
+}
+
+const TRUST_RANK: Readonly<Record<TrustTier, number>> = {
+  official: 3,
+  'diff-verified': 2,
+  pending: 1,
+  rejected: 0,
+};
+
+function compareEntryPreference(a: LeaderboardEntry, b: LeaderboardEntry): number {
+  const rankDiff = (TRUST_RANK[b.trust_tier] ?? 0) - (TRUST_RANK[a.trust_tier] ?? 0);
+  if (rankDiff !== 0) return rankDiff;
+
+  const aTime = Date.parse(a.created_at);
+  const bTime = Date.parse(b.created_at);
+  if (Number.isFinite(aTime) && Number.isFinite(bTime) && aTime !== bTime) {
+    return bTime - aTime;
+  }
+  const timeStrDiff = (b.created_at ?? '').localeCompare(a.created_at ?? '');
+  if (timeStrDiff !== 0) return timeStrDiff;
+
+  return a.entry_id.localeCompare(b.entry_id);
+}
+
+function isOfficialCoverageTier(tier: TrustTier): boolean {
+  return tier === 'official' || tier === 'diff-verified';
+}
+
+function isValidUsd(value: number | null | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+export interface AggregateCompositeOptions {
+  coreTrackIds?: readonly string[];
+  allowPendingForPrimary?: boolean;
+  includePending?: boolean;
+}
+
+export function aggregateCompositeRecipes(
+  entries: readonly LeaderboardEntry[],
+  options?: AggregateCompositeOptions,
+): { fullSuite: CompositeRecipeRow[]; partial: CompositeRecipeRow[] } {
+  const coreTrackIds = options?.coreTrackIds ?? CORE_ENGINEERING_TRACKS;
+  const coreTrackSet = new Set(coreTrackIds);
+  const coreTotal = coreTrackSet.size;
+  const allowPendingForPrimary = options?.allowPendingForPrimary ?? false;
+  const shouldIncludePending = (options?.includePending ?? false) || allowPendingForPrimary;
+
+  // Map recipeKey -> (trackId -> winning LeaderboardEntry)
+  const grouped = new Map<string, Map<string, LeaderboardEntry>>();
+
+  for (const entry of entries) {
+    if (entry.trust_tier === 'rejected') continue;
+    if (!shouldIncludePending && entry.trust_tier === 'pending') continue;
+    if (!coreTrackSet.has(entry.track_id)) continue;
+
+    const recipeKey = entry.recipe_fingerprint || entry.recipe_id;
+    let trackMap = grouped.get(recipeKey);
+    if (!trackMap) {
+      trackMap = new Map<string, LeaderboardEntry>();
+      grouped.set(recipeKey, trackMap);
+    }
+
+    const existing = trackMap.get(entry.track_id);
+    if (!existing || compareEntryPreference(entry, existing) < 0) {
+      trackMap.set(entry.track_id, entry);
+    }
+  }
+
+  const fullSuite: CompositeRecipeRow[] = [];
+  const partial: CompositeRecipeRow[] = [];
+
+  for (const [id, trackMap] of grouped.entries()) {
+    const memberEntries = Array.from(trackMap.values()).sort((a, b) =>
+      compareTrackOrder({ id: a.track_id, kind: a.track_kind }, { id: b.track_id, kind: b.track_kind }),
+    );
+    if (memberEntries.length === 0) continue;
+
+    const representative = [...memberEntries].sort(compareEntryPreference)[0];
+    const authorsSet = new Set<string>();
+    const trustSet = new Set<TrustTier>();
+    const harnessesSet = new Set<string>();
+    const modelsSet = new Set<string>();
+    const haystackParts = new Set<string>();
+
+    let minTrustTier: TrustTier = representative.trust_tier;
+    let minTrustRank = TRUST_RANK[minTrustTier] ?? 0;
+    let weightSum = 0;
+    let weightedPassSum = 0;
+    let passSum = 0;
+    let totalWallSeconds = 0;
+    let usdCoveredCount = 0;
+    let usdSum = 0;
+    let cleanlinessCount = 0;
+    let cleanlinessSum = 0;
+    let anyTimedOut = false;
+    let failedCallsTotal = 0;
+    let submissionCount = 0;
+    let officialCoveredCount = 0;
+
+    const tracks: CompositeTrackBreakdown[] = [];
+
+    for (const entry of memberEntries) {
+      const weight = getTrackWeight(entry.track_id);
+      tracks.push({ track_id: entry.track_id, weight, entry });
+
+      const author = (entry.author_github_login || entry.author || '').trim();
+      if (author) authorsSet.add(author);
+      if (entry.author) haystackParts.add(entry.author);
+      if (entry.author_github_login) haystackParts.add(entry.author_github_login);
+      haystackParts.add(entry.recipe_name);
+      haystackParts.add(entry.recipe_id);
+      haystackParts.add(entry.recipe_fingerprint);
+      haystackParts.add(String(entry.topology));
+      haystackParts.add(entry.entry_id);
+
+      trustSet.add(entry.trust_tier);
+      const tRank = TRUST_RANK[entry.trust_tier] ?? 0;
+      if (tRank < minTrustRank) {
+        minTrustRank = tRank;
+        minTrustTier = entry.trust_tier;
+      }
+      if (isOfficialCoverageTier(entry.trust_tier)) {
+        officialCoveredCount += 1;
+      }
+
+      for (const h of entry.harnesses) {
+        if (h) {
+          harnessesSet.add(h);
+          haystackParts.add(h);
+        }
+      }
+      for (const m of entry.models) {
+        if (m) {
+          modelsSet.add(m);
+          haystackParts.add(m);
+        }
+      }
+
+      const passRate = Number.isFinite(entry.score.pass_rate) ? entry.score.pass_rate : 0;
+      weightSum += weight;
+      weightedPassSum += weight * passRate;
+      passSum += passRate;
+
+      const wall = Number.isFinite(entry.score.wall_seconds) ? entry.score.wall_seconds : 0;
+      totalWallSeconds += wall;
+
+      if (isValidUsd(entry.score.estimated_total_usd)) {
+        usdCoveredCount += 1;
+        usdSum += entry.score.estimated_total_usd;
+      }
+
+      if (
+        entry.track_kind !== 'review' &&
+        typeof entry.score.cleanliness === 'number' &&
+        Number.isFinite(entry.score.cleanliness)
+      ) {
+        cleanlinessCount += 1;
+        cleanlinessSum += entry.score.cleanliness;
+      }
+
+      if (isTimedOut(entry)) anyTimedOut = true;
+      failedCallsTotal += Number.isFinite(entry.failed_calls) ? entry.failed_calls : 0;
+      submissionCount += Number.isFinite(entry.submission_count) ? entry.submission_count : 1;
+    }
+
+    const coveredCount = memberEntries.length;
+    const isFullSuite =
+      coreTotal > 0 &&
+      (allowPendingForPrimary ? coveredCount === coreTotal : officialCoveredCount === coreTotal);
+
+    const harnesses = Array.from(harnessesSet);
+    const models = Array.from(modelsSet);
+    const effort = getEntryEffort(representative);
+    const baseModel = getEntryBaseModel(representative);
+    const family = getModelFamily(models, String(representative.topology), representative.recipe_id);
+
+    const row: CompositeRecipeRow = {
+      id,
+      recipe_id: representative.recipe_id,
+      recipe_name: representative.recipe_name,
+      recipe_fingerprint: representative.recipe_fingerprint,
+      topology: representative.topology,
+      harnesses,
+      models,
+      effort,
+      base_model: baseModel,
+      family,
+      representative,
+      authors: Array.from(authorsSet),
+      trust_tiers: Array.from(trustSet),
+      min_trust_tier: minTrustTier,
+      covered_count: coveredCount,
+      core_total: coreTotal,
+      is_full_suite: isFullSuite,
+      weighted_score: weightSum > 0 ? weightedPassSum / weightSum : 0,
+      unweighted_score: coveredCount > 0 ? passSum / coveredCount : 0,
+      total_wall_seconds: totalWallSeconds,
+      total_estimated_usd:
+        coveredCount > 0 && usdCoveredCount === coveredCount ? usdSum : null,
+      usd_covered_count: usdCoveredCount,
+      mean_cleanliness: cleanlinessCount > 0 ? cleanlinessSum / cleanlinessCount : null,
+      any_timed_out: anyTimedOut,
+      failed_calls_total: failedCallsTotal,
+      submission_count: submissionCount,
+      tracks,
+      search_haystack: Array.from(haystackParts).join(' ').toLowerCase(),
+    };
+
+    if (isFullSuite) fullSuite.push(row);
+    else partial.push(row);
+  }
+
+  const eps = 1e-12;
+  fullSuite.sort((a, b) => {
+    if (Math.abs(b.weighted_score - a.weighted_score) > eps) {
+      return b.weighted_score - a.weighted_score;
+    }
+    if (Math.abs(a.total_wall_seconds - b.total_wall_seconds) > eps) {
+      return a.total_wall_seconds - b.total_wall_seconds;
+    }
+    return a.id.localeCompare(b.id);
+  });
+
+  partial.sort((a, b) => {
+    if (b.covered_count !== a.covered_count) return b.covered_count - a.covered_count;
+    if (Math.abs(b.weighted_score - a.weighted_score) > eps) {
+      return b.weighted_score - a.weighted_score;
+    }
+    if (Math.abs(a.total_wall_seconds - b.total_wall_seconds) > eps) {
+      return a.total_wall_seconds - b.total_wall_seconds;
+    }
+    return a.id.localeCompare(b.id);
+  });
+
+  return { fullSuite, partial };
+}
+
+function buildEffortGroupKey(
+  topology: string,
+  harnesses: readonly string[],
+  effort: string | null,
+  baseModel: string | null,
+): string | null {
+  if (topology !== 'solo' || !effort || !baseModel) return null;
+  if (!(EFFORT_ORDER as readonly string[]).includes(effort)) return null;
+  return `${harnesses.join('+')}::${baseModel}`;
+}
+
+export function compositeRowToChartDatum(row: CompositeRecipeRow): ChartDatum {
+  const effortGroupKey = buildEffortGroupKey(
+    String(row.topology),
+    row.harnesses,
+    row.effort,
+    row.base_model,
+  );
+  const coveredLabel = `${row.covered_count}/${row.core_total} 赛道`;
+  return {
+    id: row.id,
+    label: row.recipe_name,
+    short_label: shortRecipeLabel(row.recipe_name, row.effort),
+    family: row.family,
+    topology: String(row.topology),
+    harnesses: row.harnesses,
+    models: row.models,
+    effort: row.effort,
+    effort_group_key: effortGroupKey,
+    y_val: row.weighted_score,
+    wall_seconds: row.total_wall_seconds,
+    estimated_total_usd: row.total_estimated_usd,
+    timed_out: row.any_timed_out,
+    failed: row.failed_calls_total > 0,
+    is_composite: true,
+    subtitle: `${coveredLabel} · ${formatTopology(String(row.topology))}`,
+    y_display: `${formatPct(row.weighted_score, 1)} (均 ${formatPct(row.unweighted_score, 1)})`,
+    secondary_metric: `Cleanliness ${formatPct(row.mean_cleanliness)}`,
+    unweighted_score: row.unweighted_score,
+    covered_label: coveredLabel,
+  };
+}
+
+export function entryToChartDatum(
+  entry: LeaderboardEntry,
+  yAxis: YAxisMetric,
+): ChartDatum | null {
+  const yVal = getYValue(entry, yAxis);
+  if (yVal === null || yVal === undefined || !Number.isFinite(yVal)) return null;
+
+  const effort = getEntryEffort(entry);
+  const baseModel = getEntryBaseModel(entry);
+  const effortGroupKey = buildEffortGroupKey(
+    String(entry.topology),
+    entry.harnesses,
+    effort,
+    baseModel,
+  );
+
+  let secondaryMetric: string;
+  let yDisplay: string;
+  if (yAxis === 'review_f1') {
+    yDisplay = formatPct(yVal, 1);
+    secondaryMetric = `Pass ${formatPassDisplay(entry)} / Recall ${formatPct(entry.score.finding_recall)}`;
+  } else if (entry.track_kind === 'review') {
+    yDisplay = formatPassDisplay(entry);
+    secondaryMetric = `F1 ${formatPct(entry.score.review_f1)} / Recall ${formatPct(entry.score.finding_recall)}`;
+  } else if (entry.track_kind === 'turing') {
+    yDisplay = formatPassDisplay(entry);
+    secondaryMetric = `Anti-slop ${formatPct(entry.score.turing_anti_slop)} / Meme ${formatPct(entry.score.turing_meme_balance)}`;
+  } else {
+    yDisplay = formatPassDisplay(entry);
+    secondaryMetric = `Cleanliness ${formatPct(entry.score.cleanliness)}`;
+  }
+
+  return {
+    id: entry.entry_id,
+    label: entry.recipe_name,
+    short_label: shortRecipeLabel(entry.recipe_name, effort),
+    family: getModelFamily(entry.models, String(entry.topology), entry.recipe_id),
+    topology: String(entry.topology),
+    harnesses: entry.harnesses,
+    models: entry.models,
+    effort,
+    effort_group_key: effortGroupKey,
+    y_val: yVal,
+    wall_seconds: entry.score.wall_seconds,
+    estimated_total_usd: isValidUsd(entry.score.estimated_total_usd)
+      ? entry.score.estimated_total_usd
+      : null,
+    timed_out: isTimedOut(entry),
+    failed: entry.failed_calls > 0,
+    is_composite: false,
+    subtitle: `${shortTrackLabel(entry.track_id)} · ${formatTopology(String(entry.topology))} · ${trustLabel(entry.trust_tier)}`,
+    y_display: yDisplay,
+    secondary_metric: secondaryMetric,
+  };
+}
+
+export function computePareto2D(
+  points: readonly { id: string; x: number; y: number }[],
+): Set<string> {
+  const eps = 1e-9;
+  const valid = points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  const frontier = new Set<string>();
+
+  for (let i = 0; i < valid.length; i++) {
+    const p = valid[i];
+    let dominated = false;
+    for (let j = 0; j < valid.length; j++) {
+      if (i === j) continue;
+      const q = valid[j];
+      const noWorse = q.x <= p.x + eps && q.y >= p.y - eps;
+      const strictlyBetter = q.x < p.x - eps || q.y > p.y + eps;
+      if (noWorse && strictlyBetter) {
+        dominated = true;
+        break;
+      }
+    }
+    if (!dominated) frontier.add(p.id);
+  }
+  return frontier;
+}
+
+export function computePareto3D(
+  points: readonly { id: string; y: number; wall: number; usd: number }[],
+): Set<string> {
+  const eps = 1e-9;
+  const valid = points.filter(
+    (p) => Number.isFinite(p.y) && Number.isFinite(p.wall) && Number.isFinite(p.usd),
+  );
+  const frontier = new Set<string>();
+
+  for (let i = 0; i < valid.length; i++) {
+    const p = valid[i];
+    let dominated = false;
+    for (let j = 0; j < valid.length; j++) {
+      if (i === j) continue;
+      const q = valid[j];
+      const noWorse = q.y >= p.y - eps && q.wall <= p.wall + eps && q.usd <= p.usd + eps;
+      const strictlyBetter =
+        q.y > p.y + eps || q.wall < p.wall - eps || q.usd < p.usd - eps;
+      if (noWorse && strictlyBetter) {
+        dominated = true;
+        break;
+      }
+    }
+    if (!dominated) frontier.add(p.id);
+  }
+  return frontier;
+}
+
+export interface TernaryPointCoord {
+  id: string;
+  wQ: number;
+  wS: number;
+  wC: number;
+  qNorm: number;
+  sNorm: number;
+  cNorm: number;
+  strength: number;
+  isFrontier: boolean;
+}
+
+export interface TernaryRailCoord {
+  id: string;
+  railT: number;
+  qNorm: number;
+  sNorm: number;
+  strength: number;
+}
+
+export interface TernaryLayoutResult {
+  priced: TernaryPointCoord[];
+  rail: TernaryRailCoord[];
+  frontier3D: Set<string>;
+}
+
+export function computeTernaryCoords(
+  points: readonly { id: string; y: number; wall: number; usd: number | null }[],
+): TernaryLayoutResult {
+  const valid = points.filter((p) => Number.isFinite(p.y) && Number.isFinite(p.wall));
+  if (valid.length === 0) {
+    return { priced: [], rail: [], frontier3D: new Set<string>() };
+  }
+
+  const eps = 1e-12;
+
+  // Quality normalization across ALL valid items.
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of valid) {
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const ySpan = maxY - minY;
+
+  // Speed normalization across ALL valid items using -log(safeWall).
+  let minPosWall = Infinity;
+  for (const p of valid) {
+    if (p.wall > 0 && p.wall < minPosWall) minPosWall = p.wall;
+  }
+  const wallFallback = Number.isFinite(minPosWall) ? minPosWall : 1;
+  const logWalls = valid.map((p) => {
+    const safeWall = p.wall > 0 ? p.wall : wallFallback * 0.5;
+    return Math.log(safeWall);
+  });
+  let minLogW = Infinity;
+  let maxLogW = -Infinity;
+  for (const lw of logWalls) {
+    if (lw < minLogW) minLogW = lw;
+    if (lw > maxLogW) maxLogW = lw;
+  }
+  const logWSpan = maxLogW - minLogW;
+
+  // Partition priced vs unpriced.
+  const pricedRaw: Array<{ id: string; y: number; wall: number; usd: number; qNorm: number; sNorm: number }> = [];
+  const rail: TernaryRailCoord[] = [];
+
+  for (let i = 0; i < valid.length; i++) {
+    const p = valid[i];
+    const qNorm = ySpan <= eps ? 0.5 : 0.08 + 0.92 * ((p.y - minY) / ySpan);
+    const sNorm = logWSpan <= eps ? 0.5 : 0.08 + 0.92 * ((maxLogW - logWalls[i]) / logWSpan);
+
+    if (isValidUsd(p.usd)) {
+      pricedRaw.push({ id: p.id, y: p.y, wall: p.wall, usd: p.usd, qNorm, sNorm });
+    } else {
+      const qsSum = qNorm + sNorm;
+      rail.push({
+        id: p.id,
+        railT: qsSum > 0 ? qNorm / qsSum : 0.5,
+        qNorm,
+        sNorm,
+        strength: qsSum / 2,
+      });
+    }
+  }
+
+  if (pricedRaw.length === 0) {
+    return { priced: [], rail, frontier3D: new Set<string>() };
+  }
+
+  // Cost normalization ONLY across priced items using -log(safeUsd).
+  let minPosUsd = Infinity;
+  for (const p of pricedRaw) {
+    if (p.usd > 0 && p.usd < minPosUsd) minPosUsd = p.usd;
+  }
+  const usdFallback = Number.isFinite(minPosUsd) ? minPosUsd : 0.01;
+  const logUsds = pricedRaw.map((p) => {
+    const safeUsd = p.usd > 0 ? p.usd : usdFallback * 0.5;
+    return Math.log(safeUsd);
+  });
+  let minLogU = Infinity;
+  let maxLogU = -Infinity;
+  for (const lu of logUsds) {
+    if (lu < minLogU) minLogU = lu;
+    if (lu > maxLogU) maxLogU = lu;
+  }
+  const logUSpan = maxLogU - minLogU;
+
+  // 3D Pareto frontier over priced items using RAW (y, wall, usd).
+  const frontier3D = computePareto3D(
+    pricedRaw.map((p) => ({ id: p.id, y: p.y, wall: p.wall, usd: p.usd })),
+  );
+
+  const priced: TernaryPointCoord[] = pricedRaw.map((p, i) => {
+    const cNorm =
+      pricedRaw.length <= 1 || logUSpan <= eps
+        ? 0.5
+        : 0.08 + 0.92 * ((maxLogU - logUsds[i]) / logUSpan);
+    const sum = p.qNorm + p.sNorm + cNorm;
+    return {
+      id: p.id,
+      wQ: p.qNorm / sum,
+      wS: p.sNorm / sum,
+      wC: cNorm / sum,
+      qNorm: p.qNorm,
+      sNorm: p.sNorm,
+      cNorm,
+      strength: sum / 3,
+      isFrontier: frontier3D.has(p.id),
+    };
+  });
+
+  return { priced, rail, frontier3D };
 }

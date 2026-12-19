@@ -230,12 +230,115 @@ export interface LoadResult {
 export type XAxisMetric = 'wall_seconds' | 'estimated_total_usd';
 export type YAxisMetric = 'pass_rate' | 'review_f1';
 
+export type ChartViewMode = 'pareto' | 'ternary';
+export type XScaleMode = 'log' | 'linear';
+
+export type ModelFamily =
+  | 'helium'
+  | 'astra'
+  | 'carbon'
+  | 'neon'
+  | 'claude'
+  | 'open'
+  | 'multi'
+  | 'other';
+
+export interface CompositeTrackBreakdown {
+  track_id: string;
+  weight: number;
+  entry: LeaderboardEntry;
+}
+
+export interface CompositeRecipeRow {
+  /** Stable composite identity: recipe_fingerprint (fallback recipe_id). */
+  id: string;
+  recipe_id: string;
+  recipe_name: string;
+  recipe_fingerprint: string;
+  topology: Topology | string;
+  harnesses: string[];
+  models: string[];
+  effort: string | null;
+  base_model: string | null;
+  family: ModelFamily;
+  /** Representative entry (highest trust -> latest created_at -> lowest entry_id). */
+  representative: LeaderboardEntry;
+  /** Distinct authors across member entries. */
+  authors: string[];
+  /** Distinct trust tiers across member entries (e.g. ['diff-verified']). */
+  trust_tiers: TrustTier[];
+  /** Highest/strictest summary trust tier (lowest trust among members so partial pending never upgrades). */
+  min_trust_tier: TrustTier;
+  covered_count: number;
+  core_total: number;
+  is_full_suite: boolean;
+  /** Difficulty-weighted pass_rate across covered engineering tracks. */
+  weighted_score: number;
+  /** Unweighted arithmetic mean pass_rate across covered engineering tracks. */
+  unweighted_score: number;
+  total_wall_seconds: number;
+  /** Sum of estimated_total_usd ONLY when ALL covered tracks report finite non-null USD; else null. */
+  total_estimated_usd: number | null;
+  usd_covered_count: number;
+  /** Mean of non-null cleanliness across covered tracks (review tracks excluded); null if none. */
+  mean_cleanliness: number | null;
+  any_timed_out: boolean;
+  failed_calls_total: number;
+  submission_count: number;
+  /** Sorted in canonical track order. */
+  tracks: CompositeTrackBreakdown[];
+  /** All raw search aliases across members (recipe_name, recipe_id, authors, models, harnesses). */
+  search_haystack: string;
+}
+
+export interface ChartDatum {
+  /** Entry ID on single-track, or CompositeRecipeRow.id on All Bench. */
+  id: string;
+  label: string;
+  short_label: string;
+  family: ModelFamily;
+  topology: string;
+  harnesses: string[];
+  models: string[];
+  effort: string | null;
+  /** Solo effort-sweep trajectory key (`harnesses::baseModel`), null if non-solo or no effort. */
+  effort_group_key: string | null;
+  y_val: number;
+  wall_seconds: number;
+  estimated_total_usd: number | null;
+  timed_out: boolean;
+  failed: boolean;
+  is_composite: boolean;
+  /** Extra display fields for tooltips. */
+  subtitle: string;
+  y_display: string;
+  secondary_metric: string;
+  /** Optional unweighted score for composite tooltip. */
+  unweighted_score?: number | null;
+  covered_label?: string;
+}
+
+export interface ChartRenderResult {
+  frontierIds: Set<string>;
+  frontierDimension: '2d' | '3d' | 'none';
+  plottedCount: number;
+  pricedCount: number;
+  unpricedCount: number;
+  excludedNullCostCount: number;
+  excludedNullYCount: number;
+  timedOutCount: number;
+  effortFamilyCount: number;
+  usedLogScale: boolean;
+}
+
 export type SortColumn =
   | 'rank'
   | 'recipe_name'
   | 'topology'
   | 'harnesses'
   | 'pass_rate'
+  | 'weighted_score'
+  | 'covered_count'
   | 'wall_seconds'
   | 'shared_gemini_usd_eq'
   | 'estimated_total_usd'

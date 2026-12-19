@@ -90,11 +90,6 @@ const DEFAULT_TRACKS: readonly TrackInfo[] = [
     kind: "coding",
   },
   {
-    id: "t6_homo_turing",
-    title: "说人话 / Homo 定型文拟人测试",
-    kind: "turing",
-  },
-  {
     id: "t7_brownfield_feature_evolution",
     title: "Brownfield SaaS Billing, Proration, Credit-Note & Double-Entry Evolution",
     kind: "coding",
@@ -114,7 +109,24 @@ const DEFAULT_TRACKS: readonly TrackInfo[] = [
     title: "Cost-Based SQL Query Planner & Executor with Instrumented Scan Budgets",
     kind: "coding",
   },
+  {
+    id: "t6_homo_turing",
+    title: "说人话 / Homo 定型文拟人测试",
+    kind: "turing",
+  },
 ];
+
+function compareTrackOrder(a: TrackInfo, b: TrackInfo): number {
+  const aTuring = a.kind === "turing" ? 1 : 0;
+  const bTuring = b.kind === "turing" ? 1 : 0;
+  if (aTuring !== bTuring) return aTuring - bTuring;
+  const aMatch = /^t(\d+)_/i.exec(a.id);
+  const bMatch = /^t(\d+)_/i.exec(b.id);
+  const aNum = aMatch ? Number(aMatch[1]) : 9999;
+  const bNum = bMatch ? Number(bMatch[1]) : 9999;
+  if (aNum !== bNum) return aNum - bNum;
+  return a.id.localeCompare(b.id);
+}
 
 const TURING_SCENE_TITLES: Readonly<Record<string, string>> = {
   scene_01_lockfile_rant: "凌晨两点 lockfile 冲突与 CI 脏缓存吐槽",
@@ -477,7 +489,7 @@ async function fetchStaticLeaderboardBase(
         method: "GET",
         headers: {
           Accept: "application/json",
-          "User-Agent": "homobench-worker/0.3",
+          "User-Agent": "homobench-worker/0.4",
         },
         cf: { cacheTtl: 300, cacheEverything: true },
       } as RequestInit;
@@ -671,7 +683,7 @@ async function handleGetLeaderboard(request: Request, env: Env): Promise<Respons
     schema_version: 2,
     generated_at: new Date().toISOString(),
     source: "hybrid",
-    tracks: Array.from(tracksById.values()),
+    tracks: Array.from(tracksById.values()).sort(compareTrackOrder),
     entries: filteredEntries,
   };
 

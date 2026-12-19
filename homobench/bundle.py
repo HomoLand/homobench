@@ -330,6 +330,10 @@ def build_leaderboard(submission_paths, out_path):
     for entry in entries.values():
         entry["submission_count"] = len(submissions[entry["recipe_fingerprint"]])
     tracks = [load_track(root) for root in discover_tracks(TRACKS_DIR).values()]
+    def _track_sort_key(t):
+        m = re.match(r"^t(\d+)_", t.id, re.I)
+        return (1 if t.kind == "turing" else 0, int(m.group(1)) if m else 9999, t.id)
+    tracks.sort(key=_track_sort_key)
     payload = dict(schema_version=2, generated_at=_now(), source="static",
                    tracks=[dict(id=t.id, title=t.title, kind=t.kind) for t in tracks], entries=list(entries.values()))
     write_json(out_path, payload)

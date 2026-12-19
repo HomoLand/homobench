@@ -1,9 +1,13 @@
 import './styles.css';
-import { renderParetoChart } from './charts.ts';
+import { renderBubbleParetoChart, renderTernaryChart } from './charts.ts';
 import { renderWorkflowDag } from './dag.ts';
 import {
+  aggregateCompositeRecipes,
+  compareTrackOrder,
+  compositeRowToChartDatum,
   computeEngineeringTitle,
   EFFORT_ORDER,
+  entryToChartDatum,
   escapeHtml,
   fetchAllTea,
   fetchAuthMe,
@@ -19,9 +23,11 @@ import {
   getAuthorProfile,
   getEntryEffort,
   getPassedTotal,
+  getTrackWeight,
   isTimedOut,
   loadLeaderboard,
   logoutAuth,
+  MODEL_FAMILY_META,
   offerTea,
   safeExternalUrl,
   safeGitHubProfileUrl,
@@ -37,8 +43,13 @@ import {
 } from './data.ts';
 import type {
   AuthStatus,
+  ChartDatum,
+  ChartRenderResult,
+  ChartViewMode,
+  CompositeRecipeRow,
   LeaderboardEntry,
   LeaderboardPayload,
+  ModelFamily,
   SortColumn,
   ThemeMode,
   TrustTier,
@@ -46,6 +57,7 @@ import type {
   TuringRevealInfo,
   TuringVoteResponse,
   XAxisMetric,
+  XScaleMode,
   YAxisMetric,
 } from './types.ts';
 
@@ -67,12 +79,18 @@ interface AppState {
   tierFilter: string;
   searchQuery: string;
   includePending: boolean;
+  chartViewMode: ChartViewMode;
   xAxis: XAxisMetric;
+  xScaleMode: XScaleMode;
   yAxis: YAxisMetric;
   sortCol: SortColumn;
   sortDir: 'asc' | 'desc';
+  compositeSortCol: SortColumn;
+  compositeSortDir: 'asc' | 'desc';
   selectedEntryId: string | null;
-  openDrawer: 'none' | 'recipe' | 'submit';
+  selectedCompositeId: string | null;
+  compositeBackRow: CompositeRecipeRow | null;
+  openDrawer: 'none' | 'recipe' | 'composite' | 'submit';
   frontierIds: Set<string>;
   turingSceneId: string;
   turingDemoEnabled: boolean;
@@ -144,11 +162,17 @@ const state: AppState = {
   tierFilter: 'all',
   searchQuery: '',
   includePending: false,
+  chartViewMode: 'pareto',
   xAxis: 'wall_seconds',
+  xScaleMode: 'log',
   yAxis: 'pass_rate',
   sortCol: 'pass_rate',
   sortDir: 'desc',
+  compositeSortCol: 'weighted_score',
+  compositeSortDir: 'desc',
   selectedEntryId: null,
+  selectedCompositeId: null,
+  compositeBackRow: null,
   openDrawer: 'none',
   frontierIds: new Set(),
   turingSceneId: TURING_SCENES[0].id,
@@ -160,6 +184,43 @@ const state: AppState = {
 };
 
 const appRoot = document.querySelector<HTMLDivElement>('#app')!;
+
+const WEIGHT_FORMULA_TEXT =
+  '加权综合分：基础 T1-T4 (1x) · 系统 T5/T7/T8 (1.5x) · 硬核 T9/T10 (3x) · 不含 T6 说人话';
+
+let refreshSeq = 0;
+
+function formatDurationCompact(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return 'N/A';
+  if (seconds >= 3600) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.round((seconds % 3600) / 60);
+    return `${h}h ${m}m`;
+  }
+  if (seconds >= 60) {
+    const m = Math.floor(seconds / 60);
+    const s = Math.round(seconds % 60);
+    if (s === 60) return `${m + 1}m 0s`;
+    return `${m}m ${s}s`;
+  }
+  return `${seconds.toFixed(1)}s`;
+}
+
+function formatCompositeCost(usd: number | null | undefined): string {
+  if (usd === null || usd === undefined || !Number.isFinite(usd)) return '未报成本';
+  if (usd >= 10) return `$${usd.toFixed(2)}`;
+  if (usd >= 1) return `$${usd.toFixed(3)}`;
+  return `$${usd.toFixed(4)}`;
+}
+
+function formatWeightLabel(weight: number): string {
+  return `${weight}x`;
+}
+
+function renderFamilyDot(family: ModelFamily): string {
+  const meta = MODEL_FAMILY_META[family] ?? MODEL_FAMILY_META.other;
+  return `<span class="family-dot" style="background-color:var(${meta.cssVar});" title="${escapeHtml(meta.label)}" aria-hidden="true"></span>`;
+}
 
 function renderEmblemSvg(): string {
   return `<svg class="brand-emblem" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
@@ -292,13 +353,21 @@ function renderShell(): void {
             </p>
           </div>
           <div class="chart-controls">
+            <div class="segmented" role="group" aria-label="Chart view mode" id="chartmode-toggle">
+              <button type="button" class="segmented-item is-active" data-chartmode="pareto">帕累托气泡</button>
+              <button type="button" class="segmented-item" data-chartmode="ternary">不可能三角</button>
+            </div>
             <div class="segmented" role="group" aria-label="Y axis metric" id="yaxis-toggle" hidden>
               <button type="button" class="segmented-item is-active" data-yaxis="pass_rate">Pass rate</button>
               <button type="button" class="segmented-item" data-yaxis="review_f1">Review F1</button>
             </div>
             <div class="segmented" role="group" aria-label="X axis metric" id="xaxis-toggle">
-              <button type="button" class="segmented-item is-active" data-xaxis="wall_seconds">Wall clock (s)</button>
-              <button type="button" class="segmented-item" data-xaxis="estimated_total_usd">Estimated total USD</button>
+              <button type="button" class="segmented-item is-active" data-xaxis="wall_seconds">耗时 (Wall)</button>
+              <button type="button" class="segmented-item" data-xaxis="estimated_total_usd">成本 (USD)</button>
+            </div>
+            <div class="segmented" role="group" aria-label="X axis scale" id="xscale-toggle">
+              <button type="button" class="segmented-item is-active" data-xscale="log">对数 (Log)</button>
+              <button type="button" class="segmented-item" data-xscale="linear">线性 (Linear)</button>
             </div>
           </div>
         </div>
@@ -306,15 +375,11 @@ function renderShell(): void {
           <div class="chart-empty"><p>Loading leaderboard data...</p></div>
         </div>
         <div class="chart-footer" id="pareto-footer">
-          <div class="legend-row">
-            <span class="legend-item"><span class="legend-dot is-frontier"></span>Pareto optimal</span>
-            <span class="legend-item"><span class="legend-dot is-other"></span>Other runs</span>
-            <span class="legend-item"><span class="legend-dot is-timeout"></span>Timeout partial</span>
-            <span class="legend-item"><span class="legend-dot is-selected"></span>Selected</span>
-            <span class="legend-item"><span class="legend-dash"></span>Frontier curve</span>
-            <span class="legend-item" id="legend-effort-ladder" hidden><span class="legend-effort-line"></span>Effort ladder</span>
+          <div class="chart-footer-top">
+            <div class="legend-row" id="pareto-legend-row"></div>
+            <span class="cost-footnote" id="cost-footnote" hidden></span>
           </div>
-          <span class="cost-footnote" id="cost-footnote" hidden></span>
+          <div class="weight-formula-note" id="weight-formula-note" hidden>${WEIGHT_FORMULA_TEXT}</div>
         </div>
       </section>
 
@@ -335,10 +400,28 @@ function renderShell(): void {
           </table>
         </div>
       </section>
+
+      <section class="panel partial-coverage-panel" id="partial-coverage-section" aria-labelledby="partial-heading" hidden>
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <h2 class="panel-title partial-title" id="partial-heading">部分覆盖配方（未满 9/9 工程赛道，不纳入综合帕累托前沿）</h2>
+            <p class="panel-caption">
+              以下配方尚未完成全部 9 条核心工程赛道（或仅含待复核 pending 提交），仅作进度参考展示，不参与主榜综合前沿计算。
+            </p>
+          </div>
+          <span class="source-caption tabular" id="partial-count"></span>
+        </div>
+        <div class="table-scroll">
+          <table class="leaderboard-table partial-table">
+            <thead id="partial-table-head"></thead>
+            <tbody id="partial-table-body"></tbody>
+          </table>
+        </div>
+      </section>
     </main>
 
     <footer class="site-footer">
-      <span>HomoBench v0.3 · <a href="https://homo.land" target="_blank" rel="noopener noreferrer">homo.land</a> · zero-LLM deterministic grading.</span>
+      <span>HomoBench v0.4 · <a href="https://homo.land" target="_blank" rel="noopener noreferrer">homo.land</a> · zero-LLM deterministic grading.</span>
       <span id="footer-meta"></span>
     </footer>
 
@@ -396,9 +479,23 @@ function renderShell(): void {
     await refreshData();
   });
 
+  document.querySelectorAll<HTMLButtonElement>('#chartmode-toggle button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.chartViewMode = btn.dataset.chartmode === 'ternary' ? 'ternary' : 'pareto';
+      renderAll();
+    });
+  });
+
   document.querySelectorAll<HTMLButtonElement>('#xaxis-toggle button').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.xAxis = btn.dataset.xaxis as XAxisMetric;
+      renderAll();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('#xscale-toggle button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.xScaleMode = btn.dataset.xscale === 'log' ? 'log' : 'linear';
       renderAll();
     });
   });
@@ -458,7 +555,7 @@ function getMergedTracks(): Array<{ id: string; title: string; kind: 'coding' | 
       byId.set(t.id, t);
     }
   }
-  return Array.from(byId.values()).sort((a, b) => a.id.localeCompare(b.id));
+  return Array.from(byId.values()).sort(compareTrackOrder);
 }
 
 function populateFilterOptions(payload: LeaderboardPayload): void {
@@ -517,24 +614,38 @@ function populateFilterOptions(payload: LeaderboardPayload): void {
 function renderTrackTabs(): void {
   const container = document.getElementById('track-tabs')!;
   const tracks = getMergedTracks();
-  const items = [
-    { id: 'all', label: 'All tracks' },
-    ...tracks.map((t) => ({ id: t.id, label: shortTrackLabel(t.id) })),
+  const items: Array<{ id: string; label: string; kind: 'all' | 'coding' | 'review' | 'turing' }> = [
+    { id: 'all', label: 'All Bench', kind: 'all' },
+    ...tracks.map((t) => ({ id: t.id, label: shortTrackLabel(t.id), kind: t.kind })),
   ];
+  let sepInserted = false;
   container.innerHTML = items
-    .map(
-      (item) => `
+    .map((item) => {
+      let prefix = '';
+      if (!sepInserted && item.kind === 'turing') {
+        sepInserted = true;
+        prefix = '<span class="segmented-sep" role="separator" aria-hidden="true"></span>';
+      }
+      return `${prefix}
       <button type="button" role="tab"
               aria-selected="${state.trackFilter === item.id ? 'true' : 'false'}"
               class="segmented-item${state.trackFilter === item.id ? ' is-active' : ''}"
-              data-track="${escapeHtml(item.id)}">${escapeHtml(item.label)}</button>`,
-    )
+              data-track="${escapeHtml(item.id)}">${escapeHtml(item.label)}</button>`;
+    })
     .join('');
 
   container.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextTrack = btn.dataset.track ?? 'all';
+      if (nextTrack === state.trackFilter) return;
       state.trackFilter = nextTrack;
+      state.xScaleMode = nextTrack === 'all' ? 'log' : 'linear';
+      state.compositeBackRow = null;
+      if (nextTrack === 'all') {
+        state.selectedEntryId = null;
+      } else {
+        state.selectedCompositeId = null;
+      }
       const trackMeta = tracks.find((t) => t.id === nextTrack);
       if (trackMeta?.kind !== 'review' && state.yAxis === 'review_f1') {
         state.yAxis = 'pass_rate';
@@ -808,6 +919,363 @@ function renderTable(entries: LeaderboardEntry[]): void {
   });
 }
 
+function getCompositeGroups(): { fullSuite: CompositeRecipeRow[]; partial: CompositeRecipeRow[] } {
+  const entries = state.payload?.entries ?? [];
+  // B5: Pre-aggregation filter ONLY by trust_tier / includePending so recipe 9-track integrity stays intact.
+  const preFiltered = entries.filter((entry) => {
+    if (entry.trust_tier === 'rejected') return false;
+    if (!state.includePending && entry.trust_tier === 'pending') return false;
+    if (state.tierFilter !== 'all' && entry.trust_tier !== state.tierFilter) return false;
+    return true;
+  });
+
+  const aggregated = aggregateCompositeRecipes(preFiltered, {
+    includePending: state.includePending,
+  });
+
+  // Post-aggregation filter applies uniformly to fullSuite and partial without splitting members.
+  const q = state.searchQuery.trim().toLowerCase();
+  const matchesPostFilter = (row: CompositeRecipeRow): boolean => {
+    if (state.harnessFilter !== 'all' && !row.harnesses.includes(state.harnessFilter)) return false;
+    if (state.topologyFilter !== 'all' && row.topology !== state.topologyFilter) return false;
+    if (state.effortFilter !== 'all' && row.effort !== state.effortFilter) return false;
+    if (q) {
+      const effortText = `${row.effort ?? ''} ${formatEffortLabel(row.effort)}`.toLowerCase();
+      if (!row.search_haystack.includes(q) && !effortText.includes(q)) return false;
+    }
+    return true;
+  };
+
+  return {
+    fullSuite: aggregated.fullSuite.filter(matchesPostFilter),
+    partial: aggregated.partial.filter(matchesPostFilter),
+  };
+}
+
+function getCompositeSortValue(row: CompositeRecipeRow, col: SortColumn): string | number | null {
+  switch (col) {
+    case 'recipe_name':
+      return row.recipe_name.toLowerCase();
+    case 'topology':
+      return String(row.topology);
+    case 'harnesses':
+      return row.harnesses.join('+');
+    case 'weighted_score':
+    case 'pass_rate':
+    case 'rank':
+      return row.weighted_score;
+    case 'wall_seconds':
+      return row.total_wall_seconds;
+    case 'estimated_total_usd':
+      return row.total_estimated_usd;
+    case 'cleanliness':
+      return row.mean_cleanliness;
+    case 'covered_count':
+      return row.covered_count;
+    default:
+      return row.weighted_score;
+  }
+}
+
+function sortCompositeRows(rows: CompositeRecipeRow[]): CompositeRecipeRow[] {
+  const dir = state.compositeSortDir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const va = getCompositeSortValue(a, state.compositeSortCol);
+    const vb = getCompositeSortValue(b, state.compositeSortCol);
+    if (va === null && vb === null) return a.total_wall_seconds - b.total_wall_seconds;
+    if (va === null) return 1;
+    if (vb === null) return -1;
+    if (typeof va === 'string' && typeof vb === 'string') {
+      const cmp = va.localeCompare(vb);
+      if (cmp !== 0) return cmp * dir;
+    } else {
+      const cmp = (va as number) - (vb as number);
+      if (Math.abs(cmp) > 1e-9) return cmp * dir;
+    }
+    if (Math.abs(b.weighted_score - a.weighted_score) > 1e-9) {
+      return b.weighted_score - a.weighted_score;
+    }
+    if (Math.abs(a.total_wall_seconds - b.total_wall_seconds) > 1e-9) {
+      return a.total_wall_seconds - b.total_wall_seconds;
+    }
+    return a.id.localeCompare(b.id);
+  });
+}
+
+function renderCompositeRowHtml(
+  row: CompositeRecipeRow,
+  idx: number,
+  isPartial: boolean,
+): string {
+  const isSelected = state.selectedCompositeId === row.id;
+  const isFrontier = !isPartial && state.frontierIds.has(row.id);
+  const effortHtml = row.effort
+    ? `<span class="model-cell-effort"> · ${escapeHtml(formatEffortLabel(row.effort))}</span>`
+    : '';
+  const familyMeta = MODEL_FAMILY_META[row.family] ?? MODEL_FAMILY_META.other;
+  const trustPill =
+    row.min_trust_tier === 'pending'
+      ? ` · <span class="trust-pill tier-pending">${escapeHtml(trustLabel('pending'))}</span>`
+      : '';
+  const timeoutTag = row.any_timed_out
+    ? '<span class="pass-timeout-note">(含超时部分分)</span>'
+    : '';
+  const costText = formatCompositeCost(row.total_estimated_usd);
+  const costClass = row.total_estimated_usd === null ? ' cell-muted' : '';
+  const coverageClass = row.is_full_suite ? 'is-full' : 'is-partial';
+  const failMeta =
+    row.failed_calls_total > 0
+      ? `<span class="cell-fail">· ${row.failed_calls_total} failed</span>`
+      : '';
+  const authorsText = row.authors.length > 0 ? row.authors.join(', ') : '';
+
+  return `<tr class="${isSelected ? 'is-selected' : ''}" data-composite-id="${escapeHtml(row.id)}" tabindex="0">
+    <td class="rank-cell">${idx + 1}${isFrontier ? '<span class="rank-frontier-dot" title="帕累托最优"></span>' : ''}</td>
+    <td>
+      <span class="recipe-name-row">${renderFamilyDot(row.family)}<span class="recipe-cell-name">${escapeHtml(row.recipe_name)}</span></span>
+      <span class="recipe-cell-meta">
+        <span>${escapeHtml(familyMeta.label)}</span>
+        ${row.effort ? `<span>· ${escapeHtml(formatEffortLabel(row.effort))}</span>` : ''}
+        ${authorsText ? `<span>· ${escapeHtml(authorsText)}</span>` : ''}
+        ${failMeta}
+        ${trustPill}
+      </span>
+    </td>
+    <td>${escapeHtml(formatTopology(String(row.topology)))}</td>
+    <td>
+      <span class="model-cell-harness">${escapeHtml(row.harnesses.join(' + '))}${effortHtml}</span>
+      <span class="model-cell-names">${escapeHtml(row.models.join(', '))}</span>
+    </td>
+    <td class="align-right">
+      <span class="pass-cell-main">${formatPct(row.weighted_score, 1)}</span>
+      <span class="pass-subline">均分 ${formatPct(row.unweighted_score, 1)}</span>
+      ${timeoutTag}
+    </td>
+    <td class="align-right">${escapeHtml(formatDurationCompact(row.total_wall_seconds))}</td>
+    <td class="align-right${costClass}">${escapeHtml(costText)}</td>
+    <td class="align-right${row.mean_cleanliness === null ? ' cell-muted' : ''}">${formatPct(row.mean_cleanliness)}</td>
+    <td class="align-right"><span class="coverage-pill ${coverageClass}">${row.covered_count}/${row.core_total}</span></td>
+    <td class="align-right action-cell">
+      <button type="button" class="btn-ghost row-detail-btn" data-open-composite="${escapeHtml(row.id)}">查看详情</button>
+    </td>
+  </tr>`;
+}
+
+function bindCompositeRowEvents(tbody: HTMLElement, rows: CompositeRecipeRow[]): void {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  tbody.querySelectorAll<HTMLButtonElement>('button[data-open-composite]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const row = byId.get(btn.dataset.openComposite ?? '');
+      if (row) openCompositeDrawer(row);
+    });
+  });
+  tbody.querySelectorAll<HTMLTableRowElement>('tr[data-composite-id]').forEach((tr) => {
+    const row = byId.get(tr.dataset.compositeId ?? '');
+    if (!row) return;
+    tr.addEventListener('click', () => openCompositeDrawer(row));
+    tr.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        openCompositeDrawer(row);
+      }
+    });
+  });
+}
+
+function renderCompositeTables(fullSuite: CompositeRecipeRow[], partial: CompositeRecipeRow[]): void {
+  const thead = document.getElementById('table-head')!;
+  const tbody = document.getElementById('table-body')!;
+  const countEl = document.getElementById('table-count')!;
+  const partialSection = document.getElementById('partial-coverage-section')!;
+  const partialHead = document.getElementById('partial-table-head')!;
+  const partialBody = document.getElementById('partial-table-body')!;
+  const partialCount = document.getElementById('partial-count')!;
+
+  countEl.textContent = `${fullSuite.length} ${fullSuite.length === 1 ? 'recipe' : 'recipes'} (9/9)`;
+
+  const columns: Array<{ key: SortColumn | null; label: string; align?: 'right' }> = [
+    { key: 'rank', label: 'Rank' },
+    { key: 'recipe_name', label: 'Recipe & family' },
+    { key: 'topology', label: 'Topology' },
+    { key: 'harnesses', label: 'Harnesses / models' },
+    { key: 'weighted_score', label: '加权综合分', align: 'right' },
+    { key: 'wall_seconds', label: '总耗时', align: 'right' },
+    { key: 'estimated_total_usd', label: '总成本', align: 'right' },
+    { key: 'cleanliness', label: 'Clean', align: 'right' },
+    { key: 'covered_count', label: '覆盖', align: 'right' },
+    { key: null, label: '操作', align: 'right' },
+  ];
+
+  thead.innerHTML = `<tr>${columns
+    .map((col) => {
+      if (!col.key) {
+        return `<th class="${col.align === 'right' ? 'align-right' : ''}"><span class="th-static">${escapeHtml(col.label)}</span></th>`;
+      }
+      const isActive = state.compositeSortCol === col.key;
+      const ariaSort = isActive ? (state.compositeSortDir === 'asc' ? 'ascending' : 'descending') : 'none';
+      const arrow = isActive ? (state.compositeSortDir === 'asc' ? '&#9650;' : '&#9660;') : '&#9662;';
+      return `<th class="${col.align === 'right' ? 'align-right' : ''}" aria-sort="${ariaSort}">
+        <button type="button" class="sort-btn${isActive ? ' is-active' : ''}" data-composite-sort="${col.key}">
+          ${escapeHtml(col.label)}<span class="sort-arrow" aria-hidden="true">${arrow}</span>
+        </button>
+      </th>`;
+    })
+    .join('')}</tr>`;
+
+  thead.querySelectorAll<HTMLButtonElement>('button[data-composite-sort]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const col = btn.dataset.compositeSort as SortColumn;
+      if (state.compositeSortCol === col) {
+        state.compositeSortDir = state.compositeSortDir === 'desc' ? 'asc' : 'desc';
+      } else {
+        state.compositeSortCol = col;
+        state.compositeSortDir =
+          col === 'wall_seconds' ||
+          col === 'estimated_total_usd' ||
+          col === 'recipe_name' ||
+          col === 'topology' ||
+          col === 'harnesses'
+            ? 'asc'
+            : 'desc';
+      }
+      renderAll();
+    });
+  });
+
+  if (fullSuite.length === 0) {
+    const emptyMsg =
+      partial.length > 0
+        ? '当前筛选下无跑满 9/9 核心工程赛道的配方。请在下方查看部分覆盖配方，或切换单赛道。'
+        : '当前筛选条件下没有匹配的工程配方。';
+    tbody.innerHTML = `<tr><td colspan="${columns.length}" class="table-empty">${escapeHtml(emptyMsg)}</td></tr>`;
+  } else {
+    tbody.innerHTML = fullSuite
+      .map((row, idx) => renderCompositeRowHtml(row, idx, false))
+      .join('');
+    bindCompositeRowEvents(tbody, fullSuite);
+  }
+
+  if (partial.length === 0) {
+    partialSection.hidden = true;
+    partialHead.innerHTML = '';
+    partialBody.innerHTML = '';
+    return;
+  }
+
+  partialSection.hidden = false;
+  partialCount.textContent = `${partial.length} ${partial.length === 1 ? 'recipe' : 'recipes'} (部分覆盖)`;
+  partialHead.innerHTML = `<tr>
+    <th>Rank</th>
+    <th>Recipe & family</th>
+    <th>Topology</th>
+    <th>Harnesses / models</th>
+    <th class="align-right">已测加权分</th>
+    <th class="align-right">累计耗时</th>
+    <th class="align-right">累计成本</th>
+    <th class="align-right">Clean</th>
+    <th class="align-right">覆盖</th>
+    <th class="align-right">操作</th>
+  </tr>`;
+  partialBody.innerHTML = partial
+    .map((row, idx) => renderCompositeRowHtml(row, idx, true))
+    .join('');
+  bindCompositeRowEvents(partialBody, partial);
+}
+
+function renderChartFooter(
+  data: readonly ChartDatum[],
+  chartResult: ChartRenderResult,
+  isComposite: boolean,
+): void {
+  const legendRow = document.getElementById('pareto-legend-row');
+  const weightNote = document.getElementById('weight-formula-note');
+  const footnote = document.getElementById('cost-footnote')!;
+  if (!legendRow || !weightNote) return;
+
+  const isTernary = state.chartViewMode === 'ternary';
+  const visibleFamilies: ModelFamily[] = [];
+  const seen = new Set<ModelFamily>();
+  for (const d of data) {
+    if (!seen.has(d.family)) {
+      seen.add(d.family);
+      visibleFamilies.push(d.family);
+    }
+  }
+
+  const familySwatches = visibleFamilies
+    .map((fam) => {
+      const meta = MODEL_FAMILY_META[fam] ?? MODEL_FAMILY_META.other;
+      return `<span class="legend-item"><span class="legend-family-swatch" style="background-color:var(${meta.cssVar});"></span>${escapeHtml(meta.label)}</span>`;
+    })
+    .join('');
+
+  const sizeLabel = isTernary
+    ? '气泡面积 = 综合均衡强度'
+    : state.xAxis === 'wall_seconds'
+      ? '气泡面积 = 成本 (USD)'
+      : '气泡面积 = 耗时 (Wall)';
+
+  const parts: string[] = [];
+  if (familySwatches) parts.push(familySwatches);
+  parts.push(
+    `<span class="legend-item"><span class="legend-size-sample" aria-hidden="true"></span>${escapeHtml(sizeLabel)}</span>`,
+  );
+  if (isTernary) {
+    parts.push(
+      '<span class="legend-item"><span class="legend-dot is-3d-frontier"></span>3D 帕累托最优</span>',
+    );
+  } else {
+    parts.push(
+      '<span class="legend-item"><span class="legend-dot is-frontier"></span>帕累托最优</span>',
+    );
+    parts.push(
+      '<span class="legend-item"><span class="legend-dash"></span>前沿线</span>',
+    );
+  }
+  if (chartResult.unpricedCount > 0 || state.xAxis === 'wall_seconds' || isTernary) {
+    parts.push(
+      '<span class="legend-item"><span class="legend-unpriced-ring" aria-hidden="true"></span>◌ 订阅/未报成本</span>',
+    );
+  }
+  if (chartResult.timedOutCount > 0) {
+    parts.push(
+      '<span class="legend-item"><span class="legend-timeout-pip" aria-hidden="true"></span>超时部分分</span>',
+    );
+  }
+  if (chartResult.effortFamilyCount > 0) {
+    parts.push(
+      '<span class="legend-item"><span class="legend-effort-line" aria-hidden="true"></span>Effort 阶梯箭头</span>',
+    );
+  }
+  parts.push(
+    '<span class="legend-item"><span class="legend-dot is-selected"></span>已选中</span>',
+  );
+
+  legendRow.innerHTML = parts.join('');
+  weightNote.hidden = !isComposite;
+  weightNote.textContent = WEIGHT_FORMULA_TEXT;
+
+  const notes: string[] = [];
+  if (!isTernary && state.xAxis === 'estimated_total_usd' && chartResult.excludedNullCostCount > 0) {
+    const n = chartResult.excludedNullCostCount;
+    notes.push(`${n} 个配方未报完整成本，已从成本轴省略（绝不按 $0 绘制）。`);
+  }
+  if (chartResult.timedOutCount > 0) {
+    notes.push(`${chartResult.timedOutCount} 个点含超时部分分（右上角琥珀色角标）。`);
+  }
+  if (!isTernary && state.xScaleMode === 'log' && !chartResult.usedLogScale && chartResult.plottedCount > 0) {
+    notes.push('当前数据不含正值 X，已回退线性比例尺。');
+  }
+  if (notes.length > 0) {
+    footnote.hidden = false;
+    footnote.textContent = notes.join(' ');
+  } else {
+    footnote.hidden = true;
+    footnote.textContent = '';
+  }
+}
+
 function renderAll(): void {
   if (!state.payload) return;
 
@@ -824,10 +1292,14 @@ function renderAll(): void {
   const footerMeta = document.getElementById('footer-meta')!;
   footerMeta.textContent = `Updated ${formatTimestamp(state.payload.generated_at)} · schema v${state.payload.schema_version}`;
 
+  const isAllBench = state.trackFilter === 'all';
   const tracks = getMergedTracks();
   const activeTrack = tracks.find((t) => t.id === state.trackFilter);
-  const yAxisToggle = document.getElementById('yaxis-toggle')!;
-  yAxisToggle.hidden = activeTrack?.kind !== 'review';
+  const isTernary = state.chartViewMode === 'ternary';
+
+  document.getElementById('yaxis-toggle')!.hidden = isAllBench || activeTrack?.kind !== 'review';
+  document.getElementById('xaxis-toggle')!.hidden = isTernary;
+  document.getElementById('xscale-toggle')!.hidden = isTernary;
 
   const isTuringTrack = state.trackFilter === 't6_homo_turing' || activeTrack?.kind === 'turing';
   const turingPanel = document.getElementById('turing-pk-panel')!;
@@ -840,74 +1312,193 @@ function renderAll(): void {
     }
   }
 
+  document.querySelectorAll<HTMLButtonElement>('#chartmode-toggle button').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.chartmode === state.chartViewMode);
+  });
   document.querySelectorAll<HTMLButtonElement>('#xaxis-toggle button').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.xaxis === state.xAxis);
+  });
+  document.querySelectorAll<HTMLButtonElement>('#xscale-toggle button').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.xscale === state.xScaleMode);
   });
   document.querySelectorAll<HTMLButtonElement>('#yaxis-toggle button').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.yaxis === state.yAxis);
   });
 
-  const filtered = getFilteredEntries();
   const chartContainer = document.getElementById('pareto-container')!;
-  const chartResult = renderParetoChart(
-    chartContainer,
-    filtered,
-    state.xAxis,
-    state.yAxis,
-    state.selectedEntryId,
-    state.trackFilter === 'all',
-    (entry) => openRecipeDrawer(entry),
-  );
-  state.frontierIds = chartResult.frontierIds;
-
-  const effortLegend = document.getElementById('legend-effort-ladder');
-  if (effortLegend) {
-    effortLegend.hidden = chartResult.effortFamilyCount === 0;
-  }
-
+  const paretoHeading = document.getElementById('pareto-heading')!;
   const paretoCaption = document.getElementById('pareto-caption')!;
-  if (state.trackFilter === 'all') {
-    paretoCaption.textContent =
-      'Showing all matching runs across tracks. Select a single track above for an apples-to-apples frontier.';
-  } else if (activeTrack) {
-    paretoCaption.textContent = `${activeTrack.title}. Lower X and higher Y win; click any point to inspect.`;
-  }
-
-  const footnote = document.getElementById('cost-footnote')!;
-  if (state.xAxis === 'estimated_total_usd' && chartResult.excludedNullCostCount > 0) {
-    footnote.hidden = false;
-    const n = chartResult.excludedNullCostCount;
-    footnote.textContent = `${n} ${n === 1 ? 'run' : 'runs'} omitted from cost frontier: token counts unreported (never plotted as $0).`;
-  } else if (chartResult.timedOutCount > 0) {
-    footnote.hidden = false;
-    const n = chartResult.timedOutCount;
-    footnote.textContent = `${n} ${n === 1 ? 'run' : 'runs'} timed out with partial credit preserved (shown as open rings).`;
-  } else {
-    footnote.hidden = true;
-    footnote.textContent = '';
-  }
-
-  const trackCount = new Set(filtered.map((e) => e.track_id)).size;
+  const tableHeading = document.getElementById('table-heading')!;
+  const tableCaption = document.getElementById('table-caption')!;
   const summaryEl = document.getElementById('summary-strip')!;
-  summaryEl.innerHTML = `
-    <span class="tabular">
-      <strong>${filtered.length}</strong> ${filtered.length === 1 ? 'run' : 'runs'} across
-      <strong>${trackCount}</strong> ${trackCount === 1 ? 'track' : 'tracks'} ·
-      <strong>${chartResult.frontierIds.size}</strong> Pareto optimal
-      ${state.xAxis === 'estimated_total_usd' && chartResult.excludedNullCostCount > 0 ? ` · ${chartResult.excludedNullCostCount} missing token cost` : ''}
-    </span>
-    ${hasActiveFilters() ? '<button type="button" class="link-reset" id="reset-filters-btn">Clear filters</button>' : ''}
-  `;
+
+  if (isAllBench) {
+    const { fullSuite, partial } = getCompositeGroups();
+    const chartData = fullSuite.map(compositeRowToChartDatum);
+    const byCompositeId = new Map(fullSuite.map((row) => [row.id, row]));
+    const emptyMessage =
+      fullSuite.length === 0
+        ? partial.length > 0
+          ? '当前筛选下没有跑满 9/9 核心工程赛道的配方。请在下方查看部分覆盖配方，或切换上方单赛道。'
+          : '当前筛选条件下没有匹配的工程配方。'
+        : undefined;
+
+    const onSelectCompositeDatum = (datum: ChartDatum): void => {
+      const row = byCompositeId.get(datum.id);
+      if (row) openCompositeDrawer(row);
+    };
+
+    const chartResult: ChartRenderResult = isTernary
+      ? renderTernaryChart(
+          chartContainer,
+          chartData,
+          {
+            yLabel: '加权综合分',
+            selectedId: state.selectedCompositeId,
+            showEffortLadders: true,
+            emptyMessage,
+          },
+          onSelectCompositeDatum,
+        )
+      : renderBubbleParetoChart(
+          chartContainer,
+          chartData,
+          {
+            xAxis: state.xAxis,
+            xScale: state.xScaleMode,
+            yLabel: '加权综合分',
+            selectedId: state.selectedCompositeId,
+            showEffortLadders: true,
+            emptyMessage,
+          },
+          onSelectCompositeDatum,
+        );
+
+    state.frontierIds = chartResult.frontierIds ?? new Set();
+
+    paretoHeading.textContent = isTernary ? '不可能三角 (质量 × 速度 × 省钱)' : 'All Bench 帕累托气泡图';
+    paretoCaption.textContent = isTernary
+      ? '仅纳入跑满 9/9 核心工程赛道的配方；未报成本配方独立列于左侧「仅质×速」参考轨，点击气泡查看赛道明细。'
+      : '仅纳入跑满 9/9 核心工程赛道的配方。越靠左上越强，气泡面积编码第三维指标；点击气泡查看赛道明细。';
+
+    renderChartFooter(chartData, chartResult, true);
+
+    tableHeading.textContent = 'All Bench 综合榜单';
+    tableCaption.textContent =
+      '按 9 条核心工程赛道加权聚合（不含 T6 说人话）。点击表头排序，点击任意行展开赛道明细。';
+
+    const frontierLabel =
+      chartResult.frontierDimension === '3d' ? '3D 帕累托最优' : '帕累托最优';
+    summaryEl.innerHTML = `
+      <span class="tabular">
+        <strong>${fullSuite.length}</strong> 个满覆盖配方 (9/9) ·
+        <strong>${partial.length}</strong> 个部分覆盖配方 ·
+        <strong>${state.frontierIds.size}</strong> ${frontierLabel}
+        ${!isTernary && state.xAxis === 'estimated_total_usd' && chartResult.excludedNullCostCount > 0 ? ` · ${chartResult.excludedNullCostCount} 个缺报价` : ''}
+      </span>
+      ${hasActiveFilters() ? '<button type="button" class="link-reset" id="reset-filters-btn">Clear filters</button>' : ''}
+    `;
+
+    const sortedFull = sortCompositeRows(fullSuite);
+    const sortedPartial = sortCompositeRows(partial);
+    renderCompositeTables(sortedFull, sortedPartial);
+  } else {
+    document.getElementById('partial-coverage-section')!.hidden = true;
+    const filtered = getFilteredEntries();
+    const chartData: ChartDatum[] = [];
+    const byEntryId = new Map<string, LeaderboardEntry>();
+    for (const entry of filtered) {
+      const datum = entryToChartDatum(entry, state.yAxis);
+      if (!datum) continue;
+      chartData.push(datum);
+      byEntryId.set(datum.id, entry);
+    }
+
+    const yLabel =
+      state.yAxis === 'review_f1'
+        ? 'Review F1'
+        : isTuringTrack
+          ? '拟人综合分'
+          : 'Pass / accuracy';
+
+    const onSelectEntryDatum = (datum: ChartDatum): void => {
+      const entry = byEntryId.get(datum.id);
+      if (entry) openRecipeDrawer(entry);
+    };
+
+    const chartResult: ChartRenderResult = isTernary
+      ? renderTernaryChart(
+          chartContainer,
+          chartData,
+          {
+            yLabel,
+            selectedId: state.selectedEntryId,
+            showEffortLadders: true,
+            emptyMessage: '当前筛选条件下没有可绘图的单赛道记录。',
+          },
+          onSelectEntryDatum,
+        )
+      : renderBubbleParetoChart(
+          chartContainer,
+          chartData,
+          {
+            xAxis: state.xAxis,
+            xScale: state.xScaleMode,
+            yLabel,
+            selectedId: state.selectedEntryId,
+            showEffortLadders: true,
+            emptyMessage:
+              state.xAxis === 'estimated_total_usd'
+                ? '当前筛选下没有上报完整成本的记录，无法绘制成本轴。'
+                : '当前筛选条件下没有匹配的记录。',
+          },
+          onSelectEntryDatum,
+        );
+
+    state.frontierIds = chartResult.frontierIds ?? new Set();
+
+    paretoHeading.textContent = isTernary ? '不可能三角 (质量 × 速度 × 省钱)' : 'Pareto frontier';
+    paretoCaption.textContent = activeTrack
+      ? isTernary
+        ? `${activeTrack.title}. 三角形内展示已报价记录，左侧参考轨展示未报成本记录；点击气泡查看详情。`
+        : `${activeTrack.title}. Lower X and higher Y win; click any point to inspect.`
+      : 'Lower X and higher Y win; click any point to inspect.';
+
+    renderChartFooter(chartData, chartResult, false);
+
+    tableHeading.textContent = 'Leaderboard';
+    tableCaption.textContent =
+      'Click column headers to sort. Click a row to inspect its recipe, or offer tea (☕) to your favorite run.';
+
+    const frontierLabel =
+      chartResult.frontierDimension === '3d' ? '3D 帕累托最优' : 'Pareto optimal';
+    summaryEl.innerHTML = `
+      <span class="tabular">
+        <strong>${filtered.length}</strong> ${filtered.length === 1 ? 'run' : 'runs'} ·
+        <strong>${state.frontierIds.size}</strong> ${frontierLabel}
+        ${!isTernary && state.xAxis === 'estimated_total_usd' && chartResult.excludedNullCostCount > 0 ? ` · ${chartResult.excludedNullCostCount} missing token cost` : ''}
+      </span>
+      ${hasActiveFilters() ? '<button type="button" class="link-reset" id="reset-filters-btn">Clear filters</button>' : ''}
+    `;
+
+    const sorted = sortEntries(filtered);
+    renderTable(sorted);
+  }
+
   const resetBtn = document.getElementById('reset-filters-btn');
   if (resetBtn) {
     resetBtn.addEventListener('click', () => {
       state.trackFilter = 'all';
+      state.xScaleMode = 'log';
       state.harnessFilter = 'all';
       state.topologyFilter = 'all';
       state.effortFilter = 'all';
       state.tierFilter = 'all';
       state.searchQuery = '';
       state.yAxis = 'pass_rate';
+      state.selectedEntryId = null;
+      state.selectedCompositeId = null;
+      state.compositeBackRow = null;
       (document.getElementById('harness-select') as HTMLSelectElement).value = 'all';
       (document.getElementById('topology-select') as HTMLSelectElement).value = 'all';
       (document.getElementById('effort-select') as HTMLSelectElement).value = 'all';
@@ -916,9 +1507,6 @@ function renderAll(): void {
       renderAll();
     });
   }
-
-  const sorted = sortEntries(filtered);
-  renderTable(sorted);
 }
 
 /* Turing Blind PK Arena */
@@ -1143,8 +1731,164 @@ function renderDiffLines(diffText: string, limitLines = 240): string {
     .join('');
 }
 
-function openRecipeDrawer(entry: LeaderboardEntry): void {
+function openCompositeDrawer(row: CompositeRecipeRow): void {
+  state.selectedCompositeId = row.id;
+  state.selectedEntryId = null;
+  state.compositeBackRow = null;
+  state.openDrawer = 'composite';
+  renderAll();
+
+  const header = document.getElementById('drawer-header')!;
+  const body = document.getElementById('drawer-body')!;
+  const drawer = document.getElementById('drawer')!;
+  const backdrop = document.getElementById('drawer-backdrop')!;
+
+  const familyMeta = MODEL_FAMILY_META[row.family] ?? MODEL_FAMILY_META.other;
+  const coverageClass = row.is_full_suite ? 'is-full' : 'is-partial';
+  const trustNoticeClass = `tier-${row.min_trust_tier}`;
+  const trustNoticeText =
+    row.min_trust_tier === 'official'
+      ? '跨提交聚合视图：本配方各工程赛道均为 official 官方复核结果。'
+      : row.min_trust_tier === 'pending'
+        ? '跨提交聚合视图：包含待复核 (pending) 提交，暂不计入满覆盖主榜或帕累托前沿；耗时、Token 与成本为自报数据。'
+        : '跨提交聚合视图：由该配方在多个独立工程赛道的提交汇总而成。耗时、Token 与成本为自报遥测数据（除非全部成员为 official）。';
+
+  const costSummary =
+    row.total_estimated_usd !== null
+      ? `${formatCompositeCost(row.total_estimated_usd)} (${row.usd_covered_count}/${row.covered_count} 报价)`
+      : `未报成本 (${row.usd_covered_count}/${row.covered_count} 报价)`;
+
+  header.innerHTML = `
+    <div>
+      <h2 class="drawer-title">${escapeHtml(row.recipe_name)}</h2>
+      <div class="drawer-meta">
+        <span class="family-inline">${renderFamilyDot(row.family)}${escapeHtml(familyMeta.label)}</span>
+        <span class="drawer-meta-effort">Effort: ${escapeHtml(formatEffortLabel(row.effort))}</span>
+        <span class="coverage-pill ${coverageClass}">${row.covered_count}/${row.core_total} 工程赛道</span>
+        <span class="trust-pill tier-${escapeHtml(row.min_trust_tier)}">${escapeHtml(trustLabel(row.min_trust_tier))}</span>
+      </div>
+    </div>
+    <div class="drawer-header-actions">
+      <button type="button" class="drawer-close" id="drawer-close-btn" aria-label="Close inspector">&times;</button>
+    </div>
+  `;
+
+  const breakdownRows = row.tracks
+    .map((item) => {
+      const e = item.entry;
+      const timedOut = isTimedOut(e);
+      const isReview = e.track_kind === 'review';
+      const reviewF1Line =
+        isReview && e.score.review_f1 !== null
+          ? `<span class="pass-subline">F1 ${formatPct(e.score.review_f1)}</span>`
+          : '';
+      const timeoutLine = timedOut ? '<span class="pass-timeout-note">(timeout)</span>' : '';
+      const costText =
+        e.score.estimated_total_usd !== null
+          ? formatUsd(e.score.estimated_total_usd, 4)
+          : '未报成本';
+      return `
+        <tr>
+          <td><strong>${escapeHtml(shortTrackLabel(item.track_id))}</strong></td>
+          <td class="num">${escapeHtml(formatWeightLabel(getTrackWeight(item.track_id)))}</td>
+          <td class="num">
+            <span class="pass-cell-main">${escapeHtml(formatPassDisplay(e))}</span>
+            ${reviewF1Line}
+            ${timeoutLine}
+          </td>
+          <td class="num">${escapeHtml(formatDurationCompact(e.score.wall_seconds))}</td>
+          <td class="num${e.score.estimated_total_usd === null ? ' cell-muted' : ''}">${escapeHtml(costText)}</td>
+          <td><span class="trust-pill tier-${escapeHtml(e.trust_tier)}">${escapeHtml(trustLabel(e.trust_tier))}</span></td>
+          <td class="num">
+            <button type="button" class="btn-ghost row-detail-btn" data-track-detail="${escapeHtml(e.entry_id)}">单赛道详情 →</button>
+          </td>
+        </tr>`;
+    })
+    .join('');
+
+  body.innerHTML = `
+    <div class="drawer-section">
+      <div class="trust-notice ${escapeHtml(trustNoticeClass)}">${escapeHtml(trustNoticeText)}</div>
+      <div class="composite-kpi-grid">
+        <div class="metric-item">
+          <span class="metric-label">加权综合分</span>
+          <span class="metric-value">${formatPct(row.weighted_score, 1)}</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">简单均分</span>
+          <span class="metric-value">${formatPct(row.unweighted_score, 1)}</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">总耗时</span>
+          <span class="metric-value">${escapeHtml(formatDurationCompact(row.total_wall_seconds))}</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">总成本</span>
+          <span class="metric-value">${escapeHtml(costSummary)}</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Cleanliness</span>
+          <span class="metric-value">${formatPct(row.mean_cleanliness)}</span>
+        </div>
+      </div>
+      <div class="composite-weight-note">${escapeHtml(WEIGHT_FORMULA_TEXT)}</div>
+    </div>
+
+    <div class="drawer-section">
+      <div class="drawer-section-head">
+        <h3>各赛道明细 (${row.covered_count}/${row.core_total})</h3>
+        <span class="source-caption">${escapeHtml(formatTopology(String(row.topology)))}${row.authors.length > 0 ? ` · ${escapeHtml(row.authors.join(', '))}` : ''}</span>
+      </div>
+      <div class="table-scroll">
+        <table class="trace-table composite-breakdown-table">
+          <thead>
+            <tr>
+              <th>赛道</th>
+              <th class="num">权重</th>
+              <th class="num">得分</th>
+              <th class="num">耗时</th>
+              <th class="num">成本</th>
+              <th>Trust</th>
+              <th class="num">操作</th>
+            </tr>
+          </thead>
+          <tbody>${breakdownRows}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="drawer-section">
+      <h3>Harnesses 与模型</h3>
+      <div class="model-cell-harness">${escapeHtml(row.harnesses.join(' + '))}</div>
+      <div class="model-cell-names">${escapeHtml(row.models.join(', '))}</div>
+      <p class="drawer-prose" style="margin-top:4px;">如需查看 Workflow DAG、Diff、Case Results 或给某条记录奉茶 (☕)，请点击对应赛道的「单赛道详情 →」。</p>
+    </div>
+  `;
+
+  const entryMap = new Map(row.tracks.map((item) => [item.entry.entry_id, item.entry]));
+  body.querySelectorAll<HTMLButtonElement>('button[data-track-detail]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = entryMap.get(btn.dataset.trackDetail ?? '');
+      if (target) openRecipeDrawer(target, row);
+    });
+  });
+
+  document.getElementById('drawer-close-btn')!.addEventListener('click', closeDrawer);
+
+  drawer.setAttribute('aria-hidden', 'false');
+  drawer.classList.add('is-open');
+  backdrop.classList.add('is-open');
+  (document.getElementById('drawer-close-btn') as HTMLButtonElement).focus();
+}
+
+function openRecipeDrawer(entry: LeaderboardEntry, fromCompositeRow: CompositeRecipeRow | null = null): void {
   state.selectedEntryId = entry.entry_id;
+  state.compositeBackRow = fromCompositeRow;
+  if (fromCompositeRow) {
+    state.selectedCompositeId = fromCompositeRow.id;
+  } else {
+    state.selectedCompositeId = null;
+  }
   state.openDrawer = 'recipe';
   renderAll();
 
@@ -1166,8 +1910,13 @@ function openRecipeDrawer(entry: LeaderboardEntry): void {
   const pt = getPassedTotal(entry);
   const effort = getEntryEffort(entry);
 
+  const backBtnHtml = fromCompositeRow
+    ? `<button type="button" class="drawer-back-btn" id="drawer-back-composite-btn">← 返回综合概览</button>`
+    : '';
+
   header.innerHTML = `
     <div>
+      ${backBtnHtml}
       <h2 class="drawer-title">${escapeHtml(entry.recipe_name)}</h2>
       <div class="drawer-meta">
         <span>${escapeHtml(shortTrackLabel(entry.track_id))}</span>
@@ -1417,6 +2166,10 @@ function openRecipeDrawer(entry: LeaderboardEntry): void {
     });
   }
 
+  const backCompositeBtn = document.getElementById('drawer-back-composite-btn');
+  if (backCompositeBtn && fromCompositeRow) {
+    backCompositeBtn.addEventListener('click', () => openCompositeDrawer(fromCompositeRow));
+  }
   document.getElementById('drawer-tea-btn')!.addEventListener('click', () => {
     void handleOfferEntryTea(entry.entry_id);
   });
@@ -1589,17 +2342,21 @@ function closeDrawer(): void {
 }
 
 async function refreshData(): Promise<void> {
+  const seq = ++refreshSeq;
   try {
     const result = await loadLeaderboard(state.includePending);
+    if (seq !== refreshSeq) return;
     state.payload = result.payload;
     state.mode = result.mode;
     populateFilterOptions(result.payload);
     renderAll();
   } catch (err) {
+    if (seq !== refreshSeq) return;
     const container = document.getElementById('pareto-container')!;
     const msg = err instanceof Error ? err.message : 'Unable to load leaderboard data.';
     container.innerHTML = `<div class="chart-empty"><p>${escapeHtml(msg)}</p></div>`;
     document.getElementById('source-caption')!.textContent = 'Load failed';
+    state.frontierIds = new Set();
   }
 }
 
