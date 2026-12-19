@@ -13,7 +13,7 @@ from .models import Changeset, TrackSpec
 
 Snapshot = dict[str, bytes]
 MAX_DIFF = 1_000_000
-IGNORE = shutil.ignore_patterns(".git", "__pycache__", "*.pyc")
+IGNORE = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".ruff_cache", ".mypy_cache", ".pytest_cache")
 
 
 def matches(path: str, prefixes: tuple[str, ...]) -> bool:

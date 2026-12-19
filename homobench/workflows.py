@@ -249,7 +249,7 @@ def _turing(track: TrackSpec, recipe: RecipeSpec, timeout: float, mock: bool) ->
     return RunReport(track.id, recipe.id, score, calls, results, regrade_capable=True)
 
 
-def run_recipe(track: TrackSpec, recipe: RecipeSpec, timeout: float = 900, mock: bool = False) -> RunReport:
+def run_recipe(track: TrackSpec, recipe: RecipeSpec, timeout: float = 0, mock: bool = False) -> RunReport:
     validate_compatibility(recipe, track)
     with check_source(track):
         execute = {"coding": _coding, "review": _review, "turing": _turing}[track.kind]
@@ -262,7 +262,7 @@ def run_recipe(track: TrackSpec, recipe: RecipeSpec, timeout: float = 900, mock:
         return report
 
 
-def run_workflow(track: TrackSpec, workflow: str, timeout: float = 900, mock: bool = False) -> RunReport:
+def run_workflow(track: TrackSpec, workflow: str, timeout: float = 0, mock: bool = False) -> RunReport:
     if workflow not in WORKFLOWS:
         raise ValueError(f"Unknown workflow: {workflow}")
     return run_recipe(track, load_recipe(workflow), timeout, mock)

@@ -938,6 +938,10 @@ export function shortTrackLabel(trackId: string): string {
     t4_review_audit: 'T4 Review',
     t5_mini_kv_engine: 'T5 KV Engine',
     t6_homo_turing: 'T6 说人话',
+    t7_brownfield_feature_evolution: 'T7 Brownfield',
+    t8_consensus_chaos_engine: 'T8 Raft Chaos',
+    t9_optimizing_compiler: 'T9 Compiler',
+    t10_cost_query_optimizer: 'T10 SQL Opt',
   };
   return map[trackId] ?? shortTrackCode(trackId);
 }

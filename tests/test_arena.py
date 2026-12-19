@@ -477,7 +477,7 @@ else:
 
     def test_timeout_partial_credit_roundtrip(self):
         def timeout(cwd, prompt, timeout):
-            self.assertEqual(timeout, 900)
+            self.assertIsNone(timeout)
             put(cwd / "src/modify.py", "value = 42\n")
             return AgentCallResult(False, timed_out=True, model="p/m", backend="pi", harness="pi", external_quota=True)
 
@@ -801,3 +801,30 @@ class DiscoveryAndLoginTests(TempTest):
         self.assertIn("demo-code", out.getvalue())
         self.assertNotIn("private-device", out.getvalue())
         self.assertNotIn("test-bearer", out.getvalue())
+
+
+class TrackRegistrationTests(TempTest):
+    def test_t7_to_t10_expected_coding_kind_and_ui_registration(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        for tid in (
+            "t7_brownfield_feature_evolution",
+            "t8_consensus_chaos_engine",
+            "t9_optimizing_compiler",
+            "t10_cost_query_optimizer",
+        ):
+            track_dir = self.root / tid
+            put(track_dir / "prompt.md", "Demo prompt")
+            put(track_dir / "track.json", json.dumps(dict(id=tid, title="Demo", kind="review")))
+            with self.subTest(track_id=tid), self.assertRaisesRegex(ValueError, f"{tid} must be a coding track"):
+                load_track(track_dir)
+            for rel in ("worker/src/index.ts", "arena/src/data.ts", "arena/src/main.ts"):
+                text = (repo_root / rel).read_text(encoding="utf-8")
+                with self.subTest(track_id=tid, file=rel):
+                    self.assertIn(tid, text)
+
+        main_ts = (repo_root / "arena/src/main.ts").read_text(encoding="utf-8")
+        self.assertIn("authLoading", main_ts)
+        self.assertIn("Live Worker API active, but GitHub OAuth credentials are not configured", main_ts)
+        self.assertNotIn("https://<your-arena-worker>", main_ts)
+        self.assertIn("homobench submit submissions/my_handle_20261219.bundle.json --endpoint", main_ts)
+

@@ -213,35 +213,20 @@ export function renderParetoChart(
     (selectedEntryId ? points.find((p) => p.entry.entry_id === selectedEntryId)?.familyKey : null) ??
     null;
 
-  const trajectorySvgs: string[] = [];
-  const trajectoryLabelSvgs: string[] = [];
-  for (const fam of effortFamilies) {
-    const parts = [`M ${fam.points[0].cx.toFixed(1)} ${fam.points[0].cy.toFixed(1)}`];
-    for (let i = 1; i < fam.points.length; i++) {
-      parts.push(`L ${fam.points[i].cx.toFixed(1)} ${fam.points[i].cy.toFixed(1)}`);
-    }
-    const isActive = fam.key === selectedFamilyKey;
-    const tags = fam.points
-      .map((pt) => {
-        const nearRight = pt.cx > VIEW_W - PAD.right - 40;
-        const nearTop = pt.cy < PAD.top + 16;
-        const tx = nearRight ? pt.cx - 10 : pt.cx + 9;
-        const ty = nearTop ? pt.cy + 16 : pt.cy - 8;
-        const anchor = nearRight ? 'end' : 'start';
-        return `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" class="chart-effort-tag">${escapeHtml(shortEffortTag(pt.effort!))}</text>`;
-      })
-      .join('');
-    trajectorySvgs.push(
-      `<g class="chart-trajectory${isActive ? ' is-active' : ''}" data-family="${escapeHtml(fam.key)}" aria-hidden="true">
-        <path d="${parts.join(' ')}" fill="none" class="chart-trajectory-line" />
-      </g>`,
-    );
-    trajectoryLabelSvgs.push(
-      `<g class="chart-effort-labels${isActive ? ' is-active' : ''}" data-family="${escapeHtml(fam.key)}" aria-hidden="true">
-        ${tags}
-      </g>`,
-    );
-  }
+  const rectOverlapArea = (
+    ax1: number,
+    ay1: number,
+    ax2: number,
+    ay2: number,
+    bx1: number,
+    by1: number,
+    bx2: number,
+    by2: number,
+  ): number => {
+    const ox = Math.max(0, Math.min(ax2, bx2) - Math.max(ax1, bx1));
+    const oy = Math.max(0, Math.min(ay2, by2) - Math.max(ay1, by1));
+    return ox * oy;
+  };
 
   const frontierLinePts = points
     .filter((p) => p.isFrontier)
@@ -299,21 +284,6 @@ export function renderParetoChart(
 
   const placedLabels: Array<{ x: number; y: number; w: number; h: number }> = [];
   const labelSvgs: string[] = [];
-
-  const rectOverlapArea = (
-    ax1: number,
-    ay1: number,
-    ax2: number,
-    ay2: number,
-    bx1: number,
-    by1: number,
-    bx2: number,
-    by2: number,
-  ): number => {
-    const ox = Math.max(0, Math.min(ax2, bx2) - Math.max(ax1, bx1));
-    const oy = Math.max(0, Math.min(ay2, by2) - Math.max(ay1, by1));
-    return ox * oy;
-  };
 
   for (const pt of labeledPoints) {
     const rawName = showTrackPrefix
@@ -409,6 +379,114 @@ export function renderParetoChart(
                class="chart-point-label${pt.isFrontier ? ' is-frontier' : ''}">${escapeHtml(text)}</text>`,
       );
     }
+  }
+
+  const trajectorySvgs: string[] = [];
+  const trajectoryLabelSvgs: string[] = [];
+  for (const fam of effortFamilies) {
+    const parts = [`M ${fam.points[0].cx.toFixed(1)} ${fam.points[0].cy.toFixed(1)}`];
+    for (let i = 1; i < fam.points.length; i++) {
+      parts.push(`L ${fam.points[i].cx.toFixed(1)} ${fam.points[i].cy.toFixed(1)}`);
+    }
+    const isActive = fam.key === selectedFamilyKey;
+    const placedTags: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const tags = fam.points
+      .map((pt) => {
+        const label = shortEffortTag(pt.effort!);
+        const estWidth = label.length * 6.8 + 4;
+        const tagH = 12;
+        const nearRight = pt.cx > VIEW_W - PAD.right - 40;
+        const nearTop = pt.cy < PAD.top + 16;
+        const baseDx = nearRight ? -10 : 9;
+        const baseAnchor: 'start' | 'end' = nearRight ? 'end' : 'start';
+        const baseDy = nearTop ? 16 : -8;
+        const altDx = nearRight ? 9 : -10;
+        const altAnchor: 'start' | 'end' = nearRight ? 'start' : 'end';
+
+        const candidates: Array<{ dx: number; dy: number; anchor: 'start' | 'end'; bias: number }> = [
+          { dx: baseDx, dy: baseDy, anchor: baseAnchor, bias: 0 },
+          { dx: baseDx, dy: baseDy + 13, anchor: baseAnchor, bias: 1 },
+          { dx: baseDx, dy: baseDy - 13, anchor: baseAnchor, bias: 2 },
+          { dx: altDx, dy: baseDy, anchor: altAnchor, bias: 3 },
+          { dx: altDx, dy: baseDy + 13, anchor: altAnchor, bias: 4 },
+          { dx: altDx, dy: baseDy - 13, anchor: altAnchor, bias: 5 },
+        ];
+
+        let best: {
+          tx: number;
+          ty: number;
+          anchor: 'start' | 'end';
+          box: { x: number; y: number; w: number; h: number };
+          score: number;
+        } | null = null;
+
+        for (const c of candidates) {
+          const tx = pt.cx + c.dx;
+          const ty = pt.cy + c.dy;
+          const boxLeft = c.anchor === 'start' ? tx : tx - estWidth;
+          const boxRight = boxLeft + estWidth;
+          const boxTop = ty - 10;
+          const boxBottom = boxTop + tagH;
+
+          let overlap = 0;
+          for (const b of placedTags) {
+            overlap += rectOverlapArea(
+              boxLeft - 2,
+              boxTop - 1,
+              boxRight + 2,
+              boxBottom + 1,
+              b.x,
+              b.y,
+              b.x + b.w,
+              b.y + b.h,
+            );
+          }
+          for (const b of placedLabels) {
+            overlap +=
+              rectOverlapArea(
+                boxLeft - 2,
+                boxTop - 1,
+                boxRight + 2,
+                boxBottom + 1,
+                b.x,
+                b.y,
+                b.x + b.w,
+                b.y + b.h,
+              ) * 0.6;
+          }
+
+          let oob = 0;
+          if (boxLeft < PAD.left + 2) oob += PAD.left + 2 - boxLeft;
+          if (boxRight > VIEW_W - PAD.right - 2) oob += boxRight - (VIEW_W - PAD.right - 2);
+          if (boxTop < PAD.top + 8) oob += PAD.top + 8 - boxTop;
+          if (boxBottom > PAD.top + PLOT_H - 4) oob += boxBottom - (PAD.top + PLOT_H - 4);
+
+          const score = overlap * 100 + oob * 120 + c.bias;
+          if (!best || score < best.score) {
+            best = {
+              tx,
+              ty,
+              anchor: c.anchor,
+              box: { x: boxLeft, y: boxTop, w: estWidth, h: tagH },
+              score,
+            };
+          }
+        }
+
+        placedTags.push(best!.box);
+        return `<text x="${best!.tx.toFixed(1)}" y="${best!.ty.toFixed(1)}" text-anchor="${best!.anchor}" class="chart-effort-tag">${escapeHtml(label)}</text>`;
+      })
+      .join('');
+    trajectorySvgs.push(
+      `<g class="chart-trajectory${isActive ? ' is-active' : ''}" data-family="${escapeHtml(fam.key)}" aria-hidden="true">
+        <path d="${parts.join(' ')}" fill="none" class="chart-trajectory-line" />
+      </g>`,
+    );
+    trajectoryLabelSvgs.push(
+      `<g class="chart-effort-labels${isActive ? ' is-active' : ''}" data-family="${escapeHtml(fam.key)}" aria-hidden="true">
+        ${tags}
+      </g>`,
+    );
   }
 
   const orderedDots = [...points].sort((a, b) => {

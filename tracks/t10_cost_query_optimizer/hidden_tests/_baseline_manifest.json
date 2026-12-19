@@ -1,0 +1,9 @@
+{
+  "sql_parser/__init__.py": "80b6d76c6c45396b0f4e3cad2fc5562052a6ac1c650ce7fd7e555083e5e2ce43",
+  "sql_parser/ast.py": "0814bf021a845cad5f16697f1432a1239820066d02307326cf0a0135f76034ea",
+  "sql_parser/lexer.py": "3b853990ac45adfe85665582e3458716f0df97fd7713c6c3b979c4b1face97ec",
+  "sql_parser/parser.py": "69c29c00bb6f2847b854c44362ac4a53201b1810feefeb6329d59c61916654e7",
+  "storage/__init__.py": "74d0170119903b4c7a0eac001144d6bd6a7a65f3dc838eb6c05bc6be9193b182",
+  "storage/engine.py": "9be3613de52147d5388c2a0d78accf3cd298fd80878007889c6f379707c7a579",
+  "tests/test_smoke.py": "695ebfc1f5a2687916592f452146df046cffb0a6e531f98ce488480d4cea3064"
+}

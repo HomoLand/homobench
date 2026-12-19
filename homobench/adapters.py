@@ -242,7 +242,7 @@ class AgyAdapter:
         self.effort = self.model_effort(model, effort)
         self.extra_args = extra_args
 
-    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 0) -> AgentCallResult:
         exe = shutil.which("agy") or "agy"
         timeout = timeout or 0
         if len(prompt) <= self.MAX_INLINE_PROMPT:
@@ -272,7 +272,7 @@ class AstraAdapter:
         self.model = model
         self.extra_args = extra_args
 
-    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 0) -> AgentCallResult:
         with temporary_dir("hb_astra_") as artifacts:
             source = artifacts / "prompt.txt"
             target = artifacts / "response.txt"
@@ -308,7 +308,7 @@ class PiAdapter(_CLIAdapter):
     harness = "pi"
     effort_mode = "flag"
 
-    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 0) -> AgentCallResult:
         cmd = ["pi", "--mode", "json", "-p", "--no-session", "--model", self.model]
         if self.effort:
             cmd.extend(["--thinking", self.effort])
@@ -325,7 +325,7 @@ class CodexAdapter(_CLIAdapter):
     harness = "codex"
     effort_mode = "config"
 
-    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 0) -> AgentCallResult:
         with temporary_dir("hb_codex_") as artifacts:
             target = artifacts / "response.txt"
             cmd = ["codex", "exec", "-C", str(cwd.resolve()), "--model", self.model,
@@ -344,7 +344,7 @@ class CodexAdapter(_CLIAdapter):
 class ClaudeCodeAdapter(_CLIAdapter):
     harness = "claude-code"
 
-    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 0) -> AgentCallResult:
         cmd = ["claude", "-p", "--model", self.model, "--output-format", "json"]
         cmd.extend(["--permission-mode", "plan"] if self.read_only else ["--dangerously-skip-permissions"])
         return self._run(cmd, cwd, prompt, timeout)
@@ -354,7 +354,7 @@ class OpenCodeAdapter(_CLIAdapter):
     harness = "opencode"
     effort_mode = "variant"
 
-    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 0) -> AgentCallResult:
         cmd = ["opencode", "run", "--model", self.model, "--format", "json"]
         if self.effort:
             cmd.extend(["--variant", self.effort])
@@ -390,7 +390,7 @@ class ShellAdapter:
         self.command_template, self.extra_args = command_template, extra_args
         self.model, self.effort = model, effort
 
-    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 0) -> AgentCallResult:
         with temporary_dir("hb_shell_") as artifacts:
             source, target = artifacts / "prompt.txt", artifacts / "response.txt"
             source.write_text(prompt, encoding="utf-8", newline="")
@@ -415,7 +415,7 @@ class MockAdapter:
         self.fail = fail
         self.violation = violation
 
-    def run(self, cwd: Path, prompt: str, timeout: float | None = 900) -> AgentCallResult:
+    def run(self, cwd: Path, prompt: str, timeout: float | None = 0) -> AgentCallResult:
         if self.edits:
             selected = {p for p in self.edits.all_changed_paths
                         if not self.allowed_paths or matches(p, self.allowed_paths)}

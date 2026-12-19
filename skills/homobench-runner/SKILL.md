@@ -14,7 +14,7 @@ Work from a trusted HomoBench checkout with Python 3.11+ and Git. Use unique fil
    ```sh
    python -m homobench run --tracks t5_mini_kv_engine,t6_homo_turing --recipes pi-astra-high --efforts low,medium,high,xhigh,max --out results/attempt.json
    ```
-   Default timeout is 900 seconds per call. Only use `--timeout 0` for an explicitly unlimited run. Allow the outer shell enough time. Read `results/attempt.md`; report partial scores and timeouts honestly. `--mock` is for local checks only and cannot be submitted. Never edit answers, tests or scores.
+   Default timeout is unlimited (`--timeout 0`) so slow deep-reasoning models finish honestly and report their real wall time; pass `--timeout <seconds>` only if you explicitly want a hard cap. Allow the outer shell enough time. Read `results/attempt.md`; report partial scores and timeouts honestly. `--mock` is for local checks only and cannot be submitted. Never edit answers, tests or scores.
 3. **Pack and verify.** Use the requested public author. Regrade executes submitted Python: use an isolated, secret-free runner for untrusted code. Never regrade someone else's bundle on the user's machine.
    ```sh
    python -m homobench pack results/attempt.json --author <login> --out results/attempt.bundle.json

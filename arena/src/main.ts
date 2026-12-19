@@ -59,6 +59,7 @@ interface AppState {
   teaOfferedKeys: Set<string>;
   teaBusyKeys: Set<string>;
   auth: AuthStatus;
+  authLoading: boolean;
   trackFilter: string;
   harnessFilter: string;
   topologyFilter: string;
@@ -95,6 +96,10 @@ const DEFAULT_TRACK_LIST = [
   { id: 't4_review_audit', title: 'Cross-File Code Review', kind: 'review' as const },
   { id: 't5_mini_kv_engine', title: 'LSM + WAL + MVCC KV Engine', kind: 'coding' as const },
   { id: 't6_homo_turing', title: '说人话 / Homo 定型文拟人测试', kind: 'turing' as const },
+  { id: 't7_brownfield_feature_evolution', title: 'Brownfield SaaS Billing Evolution', kind: 'coding' as const },
+  { id: 't8_consensus_chaos_engine', title: 'Raft-Lite KV Engine & Chaos Verifier', kind: 'coding' as const },
+  { id: 't9_optimizing_compiler', title: 'Optimizing Compiler & 4-Reg Allocator', kind: 'coding' as const },
+  { id: 't10_cost_query_optimizer', title: 'Cost-Based SQL Query Optimizer', kind: 'coding' as const },
 ];
 
 function readInitialTheme(): ThemeMode {
@@ -131,6 +136,7 @@ const state: AppState = {
   teaOfferedKeys: new Set(),
   teaBusyKeys: new Set(),
   auth: { authenticated: false, user: null, oauth_configured: false, mode: 'static' },
+  authLoading: true,
   trackFilter: 'all',
   harnessFilter: 'all',
   topologyFilter: 'all',
@@ -1422,6 +1428,22 @@ function openRecipeDrawer(entry: LeaderboardEntry): void {
   (document.getElementById('drawer-close-btn') as HTMLButtonElement).focus();
 }
 
+function renderSubmitAuthBanner(): string {
+  if (state.authLoading) {
+    return '<div class="trust-notice">Checking Worker API authentication status...</div>';
+  }
+  if (state.auth.authenticated && state.auth.user) {
+    return `<div class="trust-notice tier-official">Signed in as <strong>@${escapeHtml(state.auth.user.github_login)}</strong>. Uploads will bind author identity and GitHub avatar automatically.</div>`;
+  }
+  if (state.auth.mode === 'api' && state.auth.oauth_configured) {
+    return `<div class="trust-notice tier-pending">GitHub sign-in required for API uploads. <a href="/api/auth/github/login" style="font-weight:600;">Sign in with GitHub</a> or run <span class="mono">python -m homobench login</span>.</div>`;
+  }
+  if (state.auth.mode === 'api' && !state.auth.oauth_configured) {
+    return '<div class="trust-notice tier-pending">Live Worker API active, but GitHub OAuth credentials are not configured on this deployment yet. Use Path A (GitHub PR) or configure GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET.</div>';
+  }
+  return '<div class="trust-notice">Static snapshot mode detected: use Path A (GitHub PR) or point your local CLI to a deployed Arena Worker with GitHub OAuth configured.</div>';
+}
+
 function openSubmitDrawer(): void {
   state.openDrawer = 'submit';
   const header = document.getElementById('drawer-header')!;
@@ -1429,17 +1451,14 @@ function openSubmitDrawer(): void {
   const drawer = document.getElementById('drawer')!;
   const backdrop = document.getElementById('drawer-backdrop')!;
 
+  const endpoint =
+    window.location.protocol === 'https:' ? window.location.origin : 'https://bench.homo.land';
   const packCmd =
     'python -m homobench pack results/my_run.json --author YOUR_HANDLE --out submissions/my_handle_20261219.bundle.json';
-  const loginCmd = 'python -m homobench login --endpoint https://<your-arena-worker>';
-  const submitCmd =
-    'python -m homobench submit submissions/my_handle_20261219.bundle.json --api https://<your-arena-worker>';
+  const loginCmd = `python -m homobench login --endpoint ${endpoint}`;
+  const submitCmd = `python -m homobench submit submissions/my_handle_20261219.bundle.json --endpoint ${endpoint}`;
 
-  const authBannerHtml = state.auth.authenticated && state.auth.user
-    ? `<div class="trust-notice tier-official">Signed in as <strong>@${escapeHtml(state.auth.user.github_login)}</strong>. Uploads will bind author identity and GitHub avatar automatically.</div>`
-    : state.auth.mode === 'api' && state.auth.oauth_configured
-      ? `<div class="trust-notice tier-pending">GitHub sign-in required for API uploads. <a href="/api/auth/github/login" style="font-weight:600;">Sign in with GitHub</a> or run <span class="mono">python -m homobench login</span>.</div>`
-      : `<div class="trust-notice">Static snapshot mode detected: use Path A (GitHub PR) or point your local CLI to a deployed Arena Worker with GitHub OAuth configured.</div>`;
+  const authBannerHtml = renderSubmitAuthBanner();
 
   header.innerHTML = `
     <div>
@@ -1463,7 +1482,7 @@ function openSubmitDrawer(): void {
       </div>
     </div>
 
-    <div class="drawer-section">
+    <div class="drawer-section" id="submit-auth-banner">
       ${authBannerHtml}
     </div>
 
@@ -1587,8 +1606,15 @@ async function refreshData(): Promise<void> {
 async function hydrateAncillary(): Promise<void> {
   const [auth, tea] = await Promise.all([fetchAuthMe(), fetchAllTea()]);
   state.auth = auth;
+  state.authLoading = false;
   state.teaCounts = { ...tea.counts };
   renderAuthSlot();
+  if (state.openDrawer === 'submit') {
+    const banner = document.getElementById('submit-auth-banner');
+    if (banner) {
+      banner.innerHTML = renderSubmitAuthBanner();
+    }
+  }
   if (state.payload) {
     renderAll();
   }

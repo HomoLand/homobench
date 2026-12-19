@@ -94,6 +94,26 @@ const DEFAULT_TRACKS: readonly TrackInfo[] = [
     title: "说人话 / Homo 定型文拟人测试",
     kind: "turing",
   },
+  {
+    id: "t7_brownfield_feature_evolution",
+    title: "Brownfield SaaS Billing, Proration, Credit-Note & Double-Entry Evolution",
+    kind: "coding",
+  },
+  {
+    id: "t8_consensus_chaos_engine",
+    title: "Deterministic Raft-Lite Replicated KV Engine & Chaos Verifier",
+    kind: "coding",
+  },
+  {
+    id: "t9_optimizing_compiler",
+    title: "Optimizing Compiler & 4-Register Allocator for Instrumented RegVM4",
+    kind: "coding",
+  },
+  {
+    id: "t10_cost_query_optimizer",
+    title: "Cost-Based SQL Query Planner & Executor with Instrumented Scan Budgets",
+    kind: "coding",
+  },
 ];
 
 const TURING_SCENE_TITLES: Readonly<Record<string, string>> = {

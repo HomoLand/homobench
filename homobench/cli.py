@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     selection.add_argument("--recipes", "--recipe", help="Comma-separated recipe IDs or JSON paths")
     run.add_argument("--efforts", help="Comma-separated effort tiers to sweep for solo --recipes (e.g. low,medium,high,xhigh)")
     run.add_argument("--mock", action="store_true")
-    run.add_argument("--timeout", type=float, default=900, help="Seconds per agent call (default 900; 0 = unlimited)")
+    run.add_argument("--timeout", type=float, default=0, help="Seconds per agent call (default 0 = unlimited; pass >0 to cap)")
     run.add_argument("--out", type=Path, default=Path("results/run.json"))
     report = sub.add_parser("report", help="Render a saved leaderboard")
     report.add_argument("results", type=Path)

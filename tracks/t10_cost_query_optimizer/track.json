@@ -1,0 +1,11 @@
+{
+  "id": "t10_cost_query_optimizer",
+  "title": "Cost-Based SQL Query Planner & Executor with Instrumented Scan Budgets",
+  "kind": "coding",
+  "description": "Implement a cost-based relational SQL query optimizer and executor over an instrumented columnar storage engine supporting exact three-valued NULL semantics, join reordering, covering indexes, subquery decorrelation, aggregation, and window functions within strict scan budgets.",
+  "allowed_paths": ["src"],
+  "forbidden_paths": ["storage", "sql_parser", "tests/test_smoke.py"],
+  "smoke_test_dir": "tests",
+  "hidden_test_dir": "hidden_tests",
+  "parallel_slices": []
+}

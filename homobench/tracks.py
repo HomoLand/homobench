@@ -113,7 +113,11 @@ def load_track(root: Path) -> TrackSpec:
     _require(isinstance(data, dict) and data.get("id") == root.name, "Track id must match directory")
     _require(data.get("kind") in ("coding", "review", "turing"), "Invalid track kind")
     expected = {"t1_state_machine": "coding", "t2_parallel_hub": "coding", "t3_repo_debug": "coding",
-                "t4_review_audit": "review", "t5_mini_kv_engine": "coding", "t6_homo_turing": "turing"}.get(root.name)
+                "t4_review_audit": "review", "t5_mini_kv_engine": "coding", "t6_homo_turing": "turing",
+                "t7_brownfield_feature_evolution": "coding",
+                "t8_consensus_chaos_engine": "coding",
+                "t9_optimizing_compiler": "coding",
+                "t10_cost_query_optimizer": "coding"}.get(root.name)
     if expected:
         _require(data["kind"] == expected, f"{root.name} must be a {expected} track")
     prompt = _text((root / "prompt.md").read_text(encoding="utf-8-sig"), "prompt.md")

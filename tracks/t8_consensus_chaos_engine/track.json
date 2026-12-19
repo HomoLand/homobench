@@ -1,0 +1,11 @@
+{
+  "id": "t8_consensus_chaos_engine",
+  "title": "Deterministic Raft-Lite Replicated KV Engine & Chaos Verifier",
+  "kind": "coding",
+  "description": "Implement crash-safe Raft-Lite replication, linearizable reads, exactly-once CAS and chunked snapshots in a deterministic fault simulator with history and resource checks.",
+  "allowed_paths": ["src"],
+  "forbidden_paths": ["sim", "tests/test_smoke.py"],
+  "smoke_test_dir": "tests",
+  "hidden_test_dir": "hidden_tests",
+  "parallel_slices": []
+}

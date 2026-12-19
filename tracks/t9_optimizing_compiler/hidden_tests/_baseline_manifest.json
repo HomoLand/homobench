@@ -1,0 +1,9 @@
+{
+  "lang/__init__.py": "129e793717c613580cbfd71375e420796730f9ec08982383809343e9bb6ed9b3",
+  "lang/ast_nodes.py": "fbb1df7b44eb24ffd9e4f7ca2cb682421a99022f9aa844a5da4a65f5eab61df6",
+  "lang/parser.py": "44d4855cb657739c09142c2e21cd2f7542493507a44d33a6ca7ab303dad959f4",
+  "tests/test_smoke.py": "4183bf468b7f616cda0fdff44395496fdc0c2f416167cb3b00e5cb9d59116df9",
+  "vm/__init__.py": "a1be5348a89f5273bfe55c8a6ab7c9bcb509d10cdccebc260ade9c0a8ba6c684",
+  "vm/isa.py": "f88bcd63d9a09c679d8a5f388180c9ee155a08b59def1a84db9f7fbd87752b22",
+  "vm/machine.py": "07caa7b80513e876dca6c6ca6b5e69bf7d411c78a9049e340ec6cc6ae44d50ed"
+}

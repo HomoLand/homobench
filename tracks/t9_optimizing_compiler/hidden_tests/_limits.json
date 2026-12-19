@@ -1,0 +1,18 @@
+{
+  "invariant": {"instructions": 5395, "spill_ops": 7, "memory_ops": 7},
+  "pressure": {"instructions": 10725, "spill_ops": 100, "memory_ops": 100},
+  "constant_hash": {"instructions": 5398, "code_size": 14, "memory_ops": 4},
+  "diamond": {"instructions": 10078, "memory_ops": 961},
+  "scan": {"instructions": 3493, "spill_ops": 4, "mem_loads": 498, "memory_ops": 502},
+  "dead": {"instructions": 19, "mem_stores": 4, "code_size": 9, "memory_ops": 9},
+  "copies": {"instructions": 10018, "spill_ops": 7, "memory_ops": 7},
+  "search": {"instructions": 513, "spill_ops": 145, "memory_ops": 182},
+  "stencil": {"instructions": 6537, "spill_ops": 1479, "mem_loads": 660, "memory_ops": 2139},
+  "lcg": {"instructions": 13675, "spill_ops": 1250, "mem_loads": 2, "memory_ops": 2493},
+  "matrix": {"instructions": 7334, "spill_ops": 2556, "mem_loads": 674, "memory_ops": 3292},
+  "sieve": {"instructions": 6820, "spill_ops": 201, "mem_stores": 519, "memory_ops": 1162},
+  "sort": {"instructions": 8217, "spill_ops": 1729, "mem_loads": 1236, "mem_stores": 564, "memory_ops": 3529},
+  "horner": {"instructions": 2445, "spill_ops": 4, "mem_loads": 405, "memory_ops": 410},
+  "tree": {"instructions": 7966, "spill_ops": 4094, "memory_ops": 4321},
+  "popcount": {"instructions": 28752, "spill_ops": 2, "mem_loads": 210, "memory_ops": 212}
+}
