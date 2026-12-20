@@ -503,14 +503,15 @@ function placeSmartLabels<T extends PositionedNode>(
     const gap = pt.radius + 6;
     const preferLeft = preferLeftIds?.has(pt.datum.id) ?? false;
 
+    const leftGap = gap + 4;
     const offsets = preferLeft
       ? [
-          { dx: -gap, dy: 4, anchor: 'end' as const, bias: 0 },
-          { dx: -gap, dy: -gap * 0.45, anchor: 'end' as const, bias: 1 },
-          { dx: -gap, dy: gap * 0.75, anchor: 'end' as const, bias: 2 },
-          { dx: gap, dy: 4, anchor: 'start' as const, bias: 5 },
-          { dx: 0, dy: -(gap + 5), anchor: 'middle' as const, bias: 6 },
-          { dx: 0, dy: gap + 12, anchor: 'middle' as const, bias: 7 },
+          { dx: -leftGap, dy: 4, anchor: 'end' as const, bias: 0 },
+          { dx: -leftGap, dy: -leftGap * 0.45, anchor: 'end' as const, bias: 1 },
+          { dx: -leftGap, dy: leftGap * 0.75, anchor: 'end' as const, bias: 2 },
+          { dx: leftGap, dy: 4, anchor: 'start' as const, bias: 5 },
+          { dx: 0, dy: -(leftGap + 5), anchor: 'middle' as const, bias: 6 },
+          { dx: 0, dy: leftGap + 12, anchor: 'middle' as const, bias: 7 },
         ]
       : [
           { dx: gap, dy: 4, anchor: 'start' as const, bias: 0 },
@@ -1125,7 +1126,7 @@ function buildTernaryGridSvg(): string {
   }
   const centroid = baryToXY(1 / 3, 1 / 3, 1 / 3);
   lines.push(
-    `<text x="${centroid.x.toFixed(1)}" y="${(centroid.y + 4).toFixed(1)}" text-anchor="middle" class="ternary-zone-hint">均衡区</text>`,
+    `<text x="${centroid.x.toFixed(1)}" y="${(centroid.y + 34).toFixed(1)}" text-anchor="middle" class="ternary-zone-hint is-watermark">均衡区</text>`,
   );
   return lines.join('');
 }
@@ -1304,8 +1305,8 @@ export function renderTernaryChart(
                  class="ternary-grid" />
            <text x="${(RAIL_Q.x - 4).toFixed(1)}" y="31" text-anchor="end" class="ternary-rail-title">订阅/未报成本</text>
            <text x="${(RAIL_Q.x - 4).toFixed(1)}" y="47" text-anchor="end" class="ternary-vertex-sub">仅质×速</text>
-           <text x="${(RAIL_Q.x + 12).toFixed(1)}" y="${(RAIL_Q.y + 4).toFixed(1)}" text-anchor="start" class="ternary-rail-end">↑ 偏质</text>
-           <text x="${(RAIL_S.x + 12).toFixed(1)}" y="${(RAIL_S.y + 4).toFixed(1)}" text-anchor="start" class="ternary-rail-end">↓ 偏速</text>
+           <text x="${(RAIL_Q.x + 16).toFixed(1)}" y="${(RAIL_Q.y + 4).toFixed(1)}" text-anchor="start" class="ternary-rail-end">↑ 偏质</text>
+           <text x="${(RAIL_S.x + 16).toFixed(1)}" y="${(RAIL_S.y + 4).toFixed(1)}" text-anchor="start" class="ternary-rail-end">↓ 偏速</text>
          </g>`
       : '';
 
@@ -1431,7 +1432,12 @@ export function renderParetoChart(
     {
       xAxis,
       xScale: 'linear',
-      yLabel: yAxis === 'review_f1' ? 'Review F1' : 'Pass / accuracy',
+      yLabel:
+        yAxis === 'review_composite'
+          ? 'Review 综合 (F1+Recall)'
+          : yAxis === 'review_f1'
+            ? 'Review F1'
+            : 'Pass / accuracy',
       selectedId: selectedEntryId,
       showEffortLadders: !showTrackPrefix,
     },

@@ -99,13 +99,16 @@ def _events(output: str):
 
 
 def _usage_totals(steps: list[dict]) -> dict:
-    # Never present a partial dollar sum as the exact price of a multi-turn call.
+    # Never present a partial dollar sum or partial token total as the exact price of a multi-turn call.
     totals = {}
     costs = []
+    parsed = [_tokens(usage) for usage in steps]
+    if steps and all(t.get("input_tokens") is not None and t.get("output_tokens") is not None for t in parsed):
+        for t in parsed:
+            for key, count in t.items():
+                if count is not None:
+                    totals[key] = totals.get(key, 0) + count
     for usage in steps:
-        for key, count in _tokens(usage).items():
-            if count is not None:
-                totals[key] = totals.get(key, 0) + count
         cost = usage.get("cost")
         if isinstance(cost, dict):
             cost = cost.get("total")
@@ -120,6 +123,7 @@ def _pi_output(output: str) -> dict:
     response = ""
     turns = []
     error = None
+    saw_error = False
     for event in _events(output):
         if event.get("type") not in ("message_end", "turn_end"):
             continue
@@ -129,11 +133,12 @@ def _pi_output(output: str) -> dict:
         if message.get("role") == "assistant":
             if message.get("stopReason") == "error" or message.get("errorMessage"):
                 error = message.get("errorMessage") or "Pi assistant error"
+                saw_error = True
             else:
                 error = None
             response = "".join(part["text"] for part in message.get("content", [])
                                if isinstance(part, dict) and part.get("type") == "text")
-    data = {"response": response, **_usage_totals(turns)}
+    data = {"response": response} if saw_error else {"response": response, **_usage_totals(turns)}
     if error:
         data["error"] = error
     return data
@@ -167,6 +172,70 @@ def _opencode_output(output: str) -> dict:
     return {"response": final or "".join(chunks), **_usage_totals(steps or [summary or {}])}
 
 
+def _codex_output(output: str) -> dict:
+    last_agent_message = ""
+    turns = []
+    started_turns = 0
+    error = None
+    for line in output.lstrip("\ufeff").splitlines():
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        event_type = event.get("type")
+        if event_type == "turn.started":
+            started_turns += 1
+        elif event_type in ("error", "turn.failed"):
+            raw_err = event.get("message") or event.get("error")
+            if isinstance(raw_err, dict):
+                raw_err = raw_err.get("message") or str(raw_err)
+            error = str(raw_err if raw_err is not None and raw_err != "" else event)
+        elif event_type == "item.completed":
+            item = event.get("item")
+            if isinstance(item, dict) and item.get("type") == "agent_message" and isinstance(item.get("text"), str):
+                last_agent_message = item["text"]
+        elif event_type == "turn.completed":
+            turns.append(event.get("usage"))
+    data: dict = {"response": last_agent_message}
+    if error:
+        data["error"] = error
+        return data
+
+    def _is_count(value) -> bool:
+        return type(value) is int and value >= 0
+
+    if (turns and (started_turns == 0 or len(turns) == started_turns)
+            and all(isinstance(u, dict) and _is_count(u.get("input_tokens")) and _is_count(u.get("output_tokens"))
+                    for u in turns)):
+        total_in = 0
+        total_out = 0
+        total_cached = 0
+        total_think = 0
+        all_thinking = True
+        for u in turns:
+            raw_in = u["input_tokens"]
+            raw_cached = u.get("cached_input_tokens")
+            cached = raw_cached if _is_count(raw_cached) else 0
+            total_in += max(0, raw_in - cached)
+            total_cached += cached
+            total_out += u["output_tokens"]
+            raw_think = u.get("reasoning_output_tokens")
+            if _is_count(raw_think):
+                total_think += raw_think
+            else:
+                all_thinking = False
+        data["input_tokens"] = total_in
+        data["output_tokens"] = total_out
+        data["cache_read_tokens"] = total_cached
+        if all_thinking:
+            data["thinking_tokens"] = total_think
+    return data
+
+
 def _invoke(cmd, cwd, timeout, model, backend, output_file=None, *, effort=None, stdin_text=None) -> AgentCallResult:
     start = perf_counter()
     call = AgentCallResult(False, model=model, backend=backend, harness=backend, effort=effort,
@@ -176,8 +245,11 @@ def _invoke(cmd, cwd, timeout, model, backend, output_file=None, *, effort=None,
         proc = run_process(cmd, cwd, timeout or None, env=env, stdin_text=stdin_text)
         if backend in ("pi", "opencode"):
             data = _pi_output(proc.stdout) if backend == "pi" else _opencode_output(proc.stdout)
-            call.reported_cost_usd = data.get("reported_cost_usd")
-        elif backend in ("shell", "codex"):
+            if not (proc.returncode or data.get("is_error") or data.get("error") or data.get("ok") is False):
+                call.reported_cost_usd = data.get("reported_cost_usd")
+        elif backend == "codex":
+            data = _codex_output(proc.stdout)
+        elif backend == "shell":
             data = {"response": proc.stdout}
         else:
             try:
@@ -186,13 +258,23 @@ def _invoke(cmd, cwd, timeout, model, backend, output_file=None, *, effort=None,
                 if output_file is None or proc.returncode:
                     raise ValueError(f"{error}: {(proc.stderr or proc.stdout)[-2000:]}") from error
                 data = {}  # only the Astra response file is authoritative
-        for key, value in _tokens(data).items():
-            setattr(call, key, value)
+        if not (backend in ("codex", "pi", "opencode")
+                and (proc.returncode or data.get("is_error") or data.get("error") or data.get("ok") is False)):
+            for key, value in _tokens(data).items():
+                setattr(call, key, value)
         if proc.returncode or data.get("is_error") or data.get("error") or data.get("ok") is False:
             reason = data.get("error") or data.get("stderr_tail") or proc.stderr or proc.stdout
             call.raw_error = f"{backend} exit {proc.returncode}: {str(reason)[-2000:]}"
         else:
-            if output_file is not None and (backend != "shell" or output_file.exists()):
+            if backend == "codex":
+                response = ""
+                if output_file is not None and output_file.exists():
+                    file_text = output_file.read_text(encoding="utf-8", errors="replace")
+                    if file_text.strip():
+                        response = file_text
+                if not response:
+                    response = data.get("response") or ""
+            elif output_file is not None and (backend != "shell" or output_file.exists()):
                 response = output_file.read_text(encoding="utf-8", errors="replace")
             else:
                 response = data.get("response") or data.get("result") or data.get("text")
@@ -213,7 +295,7 @@ MANAGED_FLAGS = ("--model", "-m", "--cwd", "-C", "--output", "-o", "--prompt", "
                  "--dangerously-skip-permissions", "--permission-mode", "--ephemeral", "--add-dir", "--tools",
                  "--no-guard", "--skip-git-repo-check", "--thinking", "--effort", "--format", "--full-auto",
                  "--no-session", "--print-timeout", "--disable-slash-commands", "--config", "-c",
-                 "--mode", "--variant", "--auto", "--dir", "--file", "-f")
+                 "--mode", "--variant", "--auto", "--dir", "--file", "-f", "--json")
 
 
 def _guard_args(args):
@@ -329,7 +411,7 @@ class CodexAdapter(_CLIAdapter):
         with temporary_dir("hb_codex_") as artifacts:
             target = artifacts / "response.txt"
             cmd = ["codex", "exec", "-C", str(cwd.resolve()), "--model", self.model,
-                   "--ephemeral", "--output-last-message", str(target)]
+                   "--ephemeral", "--json", "--output-last-message", str(target)]
             if self.effort:
                 cmd.extend(["-c", f"model_reasoning_effort={json.dumps(self.effort)}"])
             if self.read_only or not (cwd / ".git").exists():

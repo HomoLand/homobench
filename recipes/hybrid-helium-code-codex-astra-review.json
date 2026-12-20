@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "id": "hybrid-helium-code-codex-astra-review",
+  "name": "Helium Code + Codex Astra Review",
+  "author": "HomoBench Official",
+  "description": "Helium Medium scouts, Helium High plans and codes, Codex Astra High audits read-only, Helium High reworks on block.",
+  "topology": "pipeline_review",
+  "nodes": {
+    "scout": { "harness": "agy", "model": "gemini-helium-medium" },
+    "plan": { "harness": "agy", "model": "gemini-helium-high" },
+    "code": { "harness": "agy", "model": "gemini-helium-high" },
+    "review": { "harness": "codex", "model": "gpt-6.3-astra", "effort": "high" },
+    "rework": { "harness": "agy", "model": "gemini-helium-high" }
+  },
+  "reviewers": [
+    { "harness": "codex", "model": "gpt-6.3-astra", "effort": "high" }
+  ]
+}

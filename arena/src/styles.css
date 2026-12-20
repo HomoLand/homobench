@@ -68,6 +68,7 @@
 }
 
 [data-theme='vhs'] {
+  color-scheme: dark;
   --bg: #16110e;
   --bg-alt: #1e1712;
   --surface: #251c16;
@@ -164,6 +165,10 @@ body {
 
 [data-theme='vhs'] .vhs-scanlines {
   display: block;
+}
+
+[data-theme='vhs'] input[type='checkbox'] {
+  accent-color: var(--accent);
 }
 
 button,
@@ -1038,6 +1043,10 @@ a:hover {
   fill: var(--ink-muted);
   opacity: 0.6;
   pointer-events: none;
+}
+
+.ternary-zone-hint.is-watermark {
+  opacity: 0.24;
 }
 
 .chart-node:hover .chart-dot,

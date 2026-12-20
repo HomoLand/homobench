@@ -16,6 +16,8 @@ PRICES = {
     "gemini-4-carbon-": (4, 20, 0.20),
     "claude-opus-5-5-": (4, 20, 0.40),
     "claude-sonnet-5-5-": (2, 10, 0.20),
+    "gpt-6.3-astra": (8.0, 40.0, 0.40),
+    "openai-codex/gpt-6.3-astra": (8.0, 40.0, 0.40),
 }
 
 

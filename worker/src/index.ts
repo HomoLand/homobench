@@ -110,6 +110,11 @@ const DEFAULT_TRACKS: readonly TrackInfo[] = [
     kind: "coding",
   },
   {
+    id: "t11_perf_optimizer",
+    title: "TracePerf Incremental Time-Series & Dependency Analytics Optimizer",
+    kind: "coding",
+  },
+  {
     id: "t6_homo_turing",
     title: "说人话 / Homo 定型文拟人测试",
     kind: "turing",
@@ -489,7 +494,7 @@ async function fetchStaticLeaderboardBase(
         method: "GET",
         headers: {
           Accept: "application/json",
-          "User-Agent": "homobench-worker/0.4",
+          "User-Agent": "homobench-worker/0.5",
         },
         cf: { cacheTtl: 300, cacheEverything: true },
       } as RequestInit;

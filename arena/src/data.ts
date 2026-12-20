@@ -3,6 +3,7 @@ import type {
   ChartDatum,
   CompositeRecipeRow,
   CompositeTrackBreakdown,
+  EntryScore,
   LeaderboardEntry,
   LeaderboardPayload,
   LoadResult,
@@ -949,6 +950,7 @@ export function shortTrackLabel(trackId: string): string {
     t8_consensus_chaos_engine: 'T8 Raft Chaos',
     t9_optimizing_compiler: 'T9 Compiler',
     t10_cost_query_optimizer: 'T10 SQL Opt',
+    t11_perf_optimizer: 'T11 Perf Opt',
   };
   return map[trackId] ?? shortTrackCode(trackId);
 }
@@ -1000,7 +1002,25 @@ export function formatTimestamp(iso: string): string {
   return date.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 }
 
-export function getYValue(entry: LeaderboardEntry, yAxis: 'pass_rate' | 'review_f1'): number | null {
+export function getReviewCompositeScore(score: EntryScore): number | null {
+  const hasF1 = typeof score.review_f1 === 'number' && Number.isFinite(score.review_f1);
+  const hasRecall = typeof score.finding_recall === 'number' && Number.isFinite(score.finding_recall);
+  if (hasF1 && hasRecall) {
+    return 0.5 * (score.review_f1 as number) + 0.5 * (score.finding_recall as number);
+  }
+  if (hasF1) {
+    return score.review_f1 as number;
+  }
+  if (typeof score.pass_rate === 'number' && Number.isFinite(score.pass_rate)) {
+    return score.pass_rate;
+  }
+  return null;
+}
+
+export function getYValue(entry: LeaderboardEntry, yAxis: YAxisMetric): number | null {
+  if (yAxis === 'review_composite') {
+    return getReviewCompositeScore(entry.score);
+  }
   if (yAxis === 'review_f1') {
     return entry.score.review_f1;
   }
@@ -1015,7 +1035,7 @@ export function getXValue(
 }
 
 // ---------------------------------------------------------------------------
-// HomoBench v0.4.1 Composite Bench, Family Metadata & Pure Chart Math
+// HomoBench v0.5 Composite Bench, Family Metadata & Pure Chart Math
 // ---------------------------------------------------------------------------
 
 export const CORE_ENGINEERING_TRACKS: readonly string[] = [
@@ -1028,6 +1048,7 @@ export const CORE_ENGINEERING_TRACKS: readonly string[] = [
   't8_consensus_chaos_engine',
   't9_optimizing_compiler',
   't10_cost_query_optimizer',
+  't11_perf_optimizer',
 ];
 
 export const TRACK_WEIGHTS: Readonly<Record<string, number>> = {
@@ -1040,6 +1061,7 @@ export const TRACK_WEIGHTS: Readonly<Record<string, number>> = {
   t8_consensus_chaos_engine: 1.5,
   t9_optimizing_compiler: 3.0,
   t10_cost_query_optimizer: 3.0,
+  t11_perf_optimizer: 3.0,
 };
 
 export function getTrackWeight(trackId: string): number {
@@ -1323,9 +1345,13 @@ export function aggregateCompositeRecipes(
       }
 
       const passRate = Number.isFinite(entry.score.pass_rate) ? entry.score.pass_rate : 0;
+      const trackScore =
+        entry.track_kind === 'review'
+          ? (getReviewCompositeScore(entry.score) ?? passRate)
+          : passRate;
       weightSum += weight;
-      weightedPassSum += weight * passRate;
-      passSum += passRate;
+      weightedPassSum += weight * trackScore;
+      passSum += trackScore;
 
       const wall = Number.isFinite(entry.score.wall_seconds) ? entry.score.wall_seconds : 0;
       totalWallSeconds += wall;
@@ -1482,7 +1508,10 @@ export function entryToChartDatum(
 
   let secondaryMetric: string;
   let yDisplay: string;
-  if (yAxis === 'review_f1') {
+  if (yAxis === 'review_composite') {
+    yDisplay = formatPct(yVal, 1);
+    secondaryMetric = `F1 ${formatPct(entry.score.review_f1)} / Recall ${formatPct(entry.score.finding_recall)}`;
+  } else if (yAxis === 'review_f1') {
     yDisplay = formatPct(yVal, 1);
     secondaryMetric = `Pass ${formatPassDisplay(entry)} / Recall ${formatPct(entry.score.finding_recall)}`;
   } else if (entry.track_kind === 'review') {

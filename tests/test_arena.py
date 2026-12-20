@@ -57,6 +57,7 @@ class RecipeTests(TempTest):
             "pi-kimi-k3-1-pro-off", "pi-kimi-k3-1-pro-low", "pi-kimi-k3-1-pro-max",
             "pi-grok-4-7-off", "pi-grok-4-7-low", "pi-grok-4-7-medium", "pi-grok-4-7-xhigh",
             "pi-qwen4-max-off", "pi-qwen4-max-low", "pi-qwen4-max-medium",
+            "hybrid-helium-code-codex-astra-review", "hybrid-astra-plan-helium-code-review",
         })
         for r in recipes:
             self.assertEqual(r, load_recipe(r.id))
@@ -363,6 +364,54 @@ Path(out).write_bytes(Path(src).read_bytes())
         self.assertFalse(err_call.ok)
         self.assertIn("429 GoUsageLimitError", err_call.raw_error or "")
 
+        # Incomplete multi-turn Pi usage on a priced model (openai-codex/gpt-6.3-astra) MUST NOT
+        # fall back to token-pricing partial turn-1 usage as the complete call cost.
+        astra_t1 = dict(type="turn_end", message=dict(
+            role="assistant",
+            content=[dict(type="text", text="step1")],
+            usage=dict(input=1000, output=200, cacheRead=400, cost=dict(total=0.01616)),
+        ))
+        astra_t2_no_usage = dict(type="turn_end", message=dict(
+            role="assistant", content=[dict(type="text", text="done")],
+        ))
+        astra_t2_err = dict(type="turn_end", message=dict(
+            role="assistant", content=[], stopReason="error", errorMessage="turn 2 failed",
+        ))
+        for rc, evs in [
+            (1, [astra_t1, astra_t2_err]),
+            (0, [astra_t1, astra_t2_err]),
+            (0, [astra_t1, astra_t2_no_usage]),
+            (1, [astra_t1]),
+        ]:
+            payload = "\n".join(map(json.dumps, evs))
+            with patch("homobench.adapters.run_process", return_value=subprocess.CompletedProcess([], rc, payload, "")):
+                inc_pi = PiAdapter("openai-codex/gpt-6.3-astra", "high").run(self.root, "task")
+            with self.subTest(rc=rc, evs=evs):
+                self.assertIsNone(inc_pi.reported_cost_usd)
+                self.assertIsNone(inc_pi.input_tokens)
+                self.assertEqual(arena_cost([inc_pi]), (None, 1))
+
+        # Auto-retry recovery (error message_end followed by clean turn_end) preserves response/ok
+        # while suppressing potentially incomplete cost/tokens.
+        retry_events = [
+            dict(type="message_end", message=dict(
+                role="assistant", content=[], stopReason="error", errorMessage="ECONNRESET",
+            )),
+            dict(type="turn_end", message=dict(
+                role="assistant",
+                content=[dict(type="text", text="recovered")],
+                usage=dict(input=1000, output=200, cacheRead=400, cost=dict(total=0.01616)),
+            )),
+        ]
+        with patch("homobench.adapters.run_process",
+                   return_value=subprocess.CompletedProcess([], 0, "\n".join(map(json.dumps, retry_events)), "")):
+            recovered = PiAdapter("openai-codex/gpt-6.3-astra", "high").run(self.root, "task")
+        self.assertTrue(recovered.ok, recovered.raw_error)
+        self.assertEqual(recovered.response, "recovered")
+        self.assertIsNone(recovered.reported_cost_usd)
+        self.assertIsNone(recovered.input_tokens)
+        self.assertEqual(arena_cost([recovered]), (None, 1))
+
     def test_opencode_1196_inline_and_file(self):
         events = [dict(type="step_start"), dict(type="text", part=dict(text="answer")),
                   dict(type="step_finish", part=dict(cost=0.02, tokens=dict(input=11, output=7, reasoning=3,
@@ -396,6 +445,176 @@ Path(out).write_bytes(Path(src).read_bytes())
         self.assertEqual(arena_cost([c, external]), (18, 1))
         for change in [dict(input_tokens=None), dict(output_tokens=None), dict(model="unpriced")]:
             self.assertEqual(arena_cost([c, replace(external, **change)]), (None, 1))
+
+    def test_codex_json_telemetry_errors_fallbacks_and_pricing(self):
+        self.assertIn("--json", MANAGED_FLAGS)
+        with self.assertRaises(ValueError):
+            CodexAdapter("gpt-6.3-astra", "high", extra_args=("--json",))
+        with self.assertRaises(ValueError):
+            CodexAdapter("gpt-6.3-astra", "high", extra_args=("--json=true",))
+
+        # Multi-turn usage summation with cached_input_tokens subtraction, warning noise ignored,
+        # warning item.completed ignored, output_file precedence.
+        lines = [
+            "\ufeffWARNING: noisy banner on stdout",
+            "[1, 2, 3]",
+            json.dumps({"type": "thread.started", "thread_id": "t1"}),
+            json.dumps({"type": "item.completed", "item": {"type": "error", "severity": "warning", "message": "non-fatal"}}),
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "interim"}}),
+            json.dumps({"type": "turn.completed", "usage": {
+                "input_tokens": 1000, "cached_input_tokens": 400, "output_tokens": 200, "reasoning_output_tokens": 50,
+            }}),
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "from-event"}}),
+            json.dumps({"type": "turn.completed", "usage": {
+                "input_tokens": 500, "cached_input_tokens": 100, "output_tokens": 300, "reasoning_output_tokens": 70,
+            }}),
+        ]
+        stdout = "\n".join(lines) + "\n"
+
+        def fake_with_file(cmd, cwd, timeout, **kwargs):
+            self.assertIn("--json", cmd)
+            put(Path(cmd[cmd.index("--output-last-message") + 1]), "from-file")
+            return subprocess.CompletedProcess(cmd, 0, stdout, "")
+
+        with patch("homobench.adapters.run_process", side_effect=fake_with_file):
+            call = CodexAdapter("gpt-6.3-astra", "high", read_only=True).run(self.root, "audit")
+        self.assertTrue(call.ok, call.raw_error)
+        self.assertEqual(call.response, "from-file")
+        self.assertTrue(call.external_quota)
+        # (1000-400)+(500-100)=1000 uncached in, 400+100=500 cached, 200+300=500 out, 50+70=120 think
+        self.assertEqual((call.input_tokens, call.cache_read_tokens, call.output_tokens, call.thinking_tokens),
+                         (1000, 500, 500, 120))
+        # Exact gpt-6.3-astra pricing: $8/M in, $40/M out, $0.40/M cached
+        expected_usd = (1000 * 8.0 + 500 * 40.0 + 500 * 0.40) / 1_000_000
+        self.assertAlmostEqual(arena_cost([call])[0], expected_usd, places=10)
+        self.assertEqual(quota([call]), (0.0, 1))
+        self.assertEqual(arena_cost([replace(call, model="openai-codex/gpt-6.3-astra")]), (expected_usd, 1))
+
+        # Missing output_file or whitespace-only output_file falls back to last agent_message.
+        with patch("homobench.adapters.run_process", return_value=subprocess.CompletedProcess([], 0, stdout, "")):
+            fb_missing = CodexAdapter("gpt-6.3-astra", "high").run(self.root, "audit")
+        self.assertTrue(fb_missing.ok, fb_missing.raw_error)
+        self.assertEqual(fb_missing.response, "from-event")
+
+        def fake_blank_file(cmd, cwd, timeout, **kwargs):
+            put(Path(cmd[cmd.index("--output-last-message") + 1]), "   \n\t  ")
+            return subprocess.CompletedProcess(cmd, 0, stdout, "")
+
+        with patch("homobench.adapters.run_process", side_effect=fake_blank_file):
+            fb_blank = CodexAdapter("gpt-6.3-astra", "high").run(self.root, "audit")
+        self.assertTrue(fb_blank.ok, fb_blank.raw_error)
+        self.assertEqual(fb_blank.response, "from-event")
+
+        # Empty output_file AND empty agent_message fails with Empty agent response.
+        no_msg = json.dumps({"type": "turn.completed", "usage": {"input_tokens": 10, "output_tokens": 5}})
+        with patch("homobench.adapters.run_process", return_value=subprocess.CompletedProcess([], 0, no_msg, "")):
+            empty_call = CodexAdapter("gpt-6.3-astra", "high").run(self.root, "audit")
+        self.assertFalse(empty_call.ok)
+        self.assertIn("Empty agent response", empty_call.raw_error or "")
+
+        # Strict multi-turn completeness: missing usage on any turn yields None cost (no under-billing).
+        incomplete_cases = [
+            [
+                {"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}},
+                {"type": "turn.completed", "usage": {"input_tokens": 100, "output_tokens": 50}},
+                {"type": "turn.completed"},
+            ],
+            [
+                {"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}},
+                {"type": "turn.completed", "usage": {"input_tokens": 100, "output_tokens": 50}},
+                {"type": "turn.completed", "usage": {"input_tokens": True, "output_tokens": 10}},
+            ],
+            [
+                {"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}},
+            ],
+        ]
+        for events in incomplete_cases:
+            payload = "\n".join(map(json.dumps, events))
+            with patch("homobench.adapters.run_process", return_value=subprocess.CompletedProcess([], 0, payload, "")):
+                inc = CodexAdapter("gpt-6.3-astra", "high").run(self.root, "audit")
+            with self.subTest(events=events):
+                self.assertTrue(inc.ok, inc.raw_error)
+                self.assertIsNone(inc.input_tokens)
+                self.assertIsNone(inc.output_tokens)
+                self.assertIsNone(inc.cache_read_tokens)
+                self.assertIsNone(inc.thinking_tokens)
+                self.assertEqual(arena_cost([inc]), (None, 1))
+
+        # reasoning_output_tokens omitted on one turn -> thinking_tokens is None, other counts still summed.
+        partial_think = "\n".join([
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}}),
+            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 20, "output_tokens": 10, "reasoning_output_tokens": 5}}),
+            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 200, "cached_input_tokens": 150, "output_tokens": 20}}),
+        ])
+        with patch("homobench.adapters.run_process", return_value=subprocess.CompletedProcess([], 0, partial_think, "")):
+            pt = CodexAdapter("gpt-6.3-astra", "high").run(self.root, "audit")
+        self.assertTrue(pt.ok, pt.raw_error)
+        self.assertEqual((pt.input_tokens, pt.cache_read_tokens, pt.output_tokens, pt.thinking_tokens),
+                         (130, 170, 30, None))
+
+        # cached_input_tokens > input_tokens clamps uncached to 0.
+        clamped = "\n".join([
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}}),
+            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 50, "cached_input_tokens": 80, "output_tokens": 10}}),
+        ])
+        with patch("homobench.adapters.run_process", return_value=subprocess.CompletedProcess([], 0, clamped, "")):
+            cc = CodexAdapter("gpt-6.3-astra", "high").run(self.root, "audit")
+        self.assertEqual((cc.input_tokens, cc.cache_read_tokens, cc.output_tokens), (0, 80, 10))
+
+        # turn.failed and error events propagate failure even with returncode 0 and valid output_file,
+        # and MUST NOT leak partial turn-1 usage into arena_cost (prevents under-billing).
+        for err_event in [
+            {"type": "turn.failed", "error": {"message": "quota exceeded"}},
+            {"type": "error", "message": "stream aborted"},
+        ]:
+            err_stdout = "\n".join([
+                json.dumps({"type": "turn.started"}),
+                json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1000, "cached_input_tokens": 400, "output_tokens": 200}}),
+                json.dumps({"type": "turn.started"}),
+                json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "partial"}}),
+                json.dumps(err_event),
+            ])
+            with patch("homobench.adapters.run_process", side_effect=lambda cmd, cwd, t, **kw: (
+                put(Path(cmd[cmd.index("--output-last-message") + 1]), "from-file")
+                or subprocess.CompletedProcess(cmd, 0, err_stdout, "")
+            )):
+                failed = CodexAdapter("gpt-6.3-astra", "high").run(self.root, "audit")
+            with self.subTest(err_event=err_event):
+                self.assertFalse(failed.ok)
+                expected_msg = err_event.get("message") or err_event["error"]["message"]
+                self.assertIn(expected_msg, failed.raw_error or "")
+                self.assertIsNone(failed.input_tokens)
+                self.assertIsNone(failed.output_tokens)
+                self.assertEqual(arena_cost([failed]), (None, 1))
+
+        # Non-zero exit or unmatched turn.started also suppresses incomplete cost reporting.
+        aborted_stdout = "\n".join([
+            json.dumps({"type": "turn.started"}),
+            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1000, "output_tokens": 200}}),
+            json.dumps({"type": "turn.started"}),
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "ok"}}),
+        ])
+        with patch("homobench.adapters.run_process", return_value=subprocess.CompletedProcess([], 0, aborted_stdout, "")):
+            unmatched = CodexAdapter("gpt-6.3-astra", "high").run(self.root, "audit")
+        self.assertTrue(unmatched.ok, unmatched.raw_error)
+        self.assertEqual(arena_cost([unmatched]), (None, 1))
+
+        nz_stdout = "\n".join([
+            json.dumps({"type": "turn.started"}),
+            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1000, "output_tokens": 200}}),
+        ])
+        with patch("homobench.adapters.run_process", return_value=subprocess.CompletedProcess([], 1, nz_stdout, "boom")):
+            nz = CodexAdapter("gpt-6.3-astra", "high").run(self.root, "audit")
+        self.assertFalse(nz.ok)
+        self.assertEqual(arena_cost([nz]), (None, 1))
+
+        # Verify both new hybrid recipes load and carry expected codex/agy roles.
+        r1 = load_recipe("hybrid-helium-code-codex-astra-review")
+        r2 = load_recipe("hybrid-astra-plan-helium-code-review")
+        self.assertEqual((r1.topology, r1.nodes["review"].harness, r1.nodes["review"].model, r1.nodes["review"].effort),
+                         ("pipeline_review", "codex", "gpt-6.3-astra", "high"))
+        self.assertEqual((r2.topology, r2.nodes["plan"].harness, r2.nodes["review"].harness, len(r2.reviewers)),
+                         ("pipeline_review", "codex", "codex", 2))
 
 
 class SafetyTests(TempTest):

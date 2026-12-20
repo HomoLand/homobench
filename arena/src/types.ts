@@ -228,7 +228,7 @@ export interface LoadResult {
 }
 
 export type XAxisMetric = 'wall_seconds' | 'estimated_total_usd';
-export type YAxisMetric = 'pass_rate' | 'review_f1';
+export type YAxisMetric = 'pass_rate' | 'review_f1' | 'review_composite';
 
 export type ChartViewMode = 'pareto' | 'ternary';
 export type XScaleMode = 'log' | 'linear';

@@ -117,7 +117,8 @@ def load_track(root: Path) -> TrackSpec:
                 "t7_brownfield_feature_evolution": "coding",
                 "t8_consensus_chaos_engine": "coding",
                 "t9_optimizing_compiler": "coding",
-                "t10_cost_query_optimizer": "coding"}.get(root.name)
+                "t10_cost_query_optimizer": "coding",
+                "t11_perf_optimizer": "coding"}.get(root.name)
     if expected:
         _require(data["kind"] == expected, f"{root.name} must be a {expected} track")
     prompt = _text((root / "prompt.md").read_text(encoding="utf-8-sig"), "prompt.md")

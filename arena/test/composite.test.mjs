@@ -16,7 +16,9 @@ import {
   computeTernaryCoords,
   entryToChartDatum,
   getModelFamily,
+  getReviewCompositeScore,
   getTrackWeight,
+  getYValue,
   shortRecipeLabel,
 } from '../src/data.ts';
 
@@ -115,19 +117,23 @@ function makeSuiteEntries(recipeId, overrides = {}, trackIds = CORE_ENGINEERING_
 }
 
 describe('constants, ordering, family & short labels', () => {
-  it('locks 9 core engineering tracks excluding t6_homo_turing', () => {
-    assert.equal(CORE_ENGINEERING_TRACKS.length, 9);
+  it('locks 10 core engineering tracks including t11_perf_optimizer and excluding t6_homo_turing', () => {
+    assert.equal(CORE_ENGINEERING_TRACKS.length, 10);
+    assert.equal(CORE_ENGINEERING_TRACKS.includes('t11_perf_optimizer'), true);
     assert.equal(CORE_ENGINEERING_TRACKS.includes('t6_homo_turing'), false);
     assert.equal(getTrackWeight('t1_state_machine'), 1.0);
     assert.equal(getTrackWeight('t5_mini_kv_engine'), 1.5);
     assert.equal(getTrackWeight('t9_optimizing_compiler'), 3.0);
     assert.equal(getTrackWeight('t10_cost_query_optimizer'), 3.0);
+    assert.equal(getTrackWeight('t11_perf_optimizer'), 3.0);
     assert.equal(getTrackWeight('t99_future_track'), 1.5);
     assert.equal(TRACK_WEIGHTS.t10_cost_query_optimizer, 3.0);
+    assert.equal(TRACK_WEIGHTS.t11_perf_optimizer, 3.0);
   });
 
   it('orders tracks numerically and always puts turing last', () => {
     const items = [
+      { id: 't11_perf_optimizer', kind: 'coding' },
       { id: 't10_cost_query_optimizer', kind: 'coding' },
       { id: 't6_homo_turing', kind: 'turing' },
       { id: 't2_parallel_hub', kind: 'coding' },
@@ -142,6 +148,7 @@ describe('constants, ordering, family & short labels', () => {
         't2_parallel_hub',
         't9_optimizing_compiler',
         't10_cost_query_optimizer',
+        't11_perf_optimizer',
         't6_homo_turing',
       ],
     );
@@ -170,21 +177,23 @@ describe('constants, ordering, family & short labels', () => {
   });
 });
 
-describe('Group 1: 9/9 vs 8/9 vs t6_homo_turing and unknown tracks', () => {
-  it('separates fullSuite (9/9) and partial (8/9) and ignores t6 & unknown tracks', () => {
+describe('Group 1: fullSuite vs partial vs t6_homo_turing and unknown tracks', () => {
+  it('separates fullSuite and partial dynamically and ignores t6 & unknown tracks', () => {
+    const total = CORE_ENGINEERING_TRACKS.length;
+    const oneLess = total - 1;
     const full = makeSuiteEntries('recipe-full');
-    const partialTracks = CORE_ENGINEERING_TRACKS.slice(0, 8);
-    const eightOfNine = makeSuiteEntries('recipe-eight', {}, partialTracks);
-    const t6ForEight = makeEntry({
-      recipe_id: 'recipe-eight',
-      recipe_fingerprint: 'fp-recipe-eight',
+    const partialTracks = CORE_ENGINEERING_TRACKS.slice(0, oneLess);
+    const partialSuite = makeSuiteEntries('recipe-partial', {}, partialTracks);
+    const t6ForPartial = makeEntry({
+      recipe_id: 'recipe-partial',
+      recipe_fingerprint: 'fp-recipe-partial',
       track_id: 't6_homo_turing',
       track_kind: 'turing',
       score: { pass_rate: 1.0, wall_seconds: 5, estimated_total_usd: 0.01 },
     });
-    const unknownForEight = makeEntry({
-      recipe_id: 'recipe-eight',
-      recipe_fingerprint: 'fp-recipe-eight',
+    const unknownForPartial = makeEntry({
+      recipe_id: 'recipe-partial',
+      recipe_fingerprint: 'fp-recipe-partial',
       track_id: 't99_experimental_sandbox',
       track_kind: 'coding',
       score: { pass_rate: 1.0, wall_seconds: 5, estimated_total_usd: 0.01 },
@@ -200,28 +209,28 @@ describe('Group 1: 9/9 vs 8/9 vs t6_homo_turing and unknown tracks', () => {
     const { fullSuite, partial } = aggregateCompositeRecipes([
       ...full,
       t6ForFull,
-      ...eightOfNine,
-      t6ForEight,
-      unknownForEight,
+      ...partialSuite,
+      t6ForPartial,
+      unknownForPartial,
     ]);
 
     assert.equal(fullSuite.length, 1);
     assert.equal(fullSuite[0].recipe_id, 'recipe-full');
-    assert.equal(fullSuite[0].covered_count, 9);
-    assert.equal(fullSuite[0].core_total, 9);
+    assert.equal(fullSuite[0].covered_count, total);
+    assert.equal(fullSuite[0].core_total, total);
     assert.equal(fullSuite[0].is_full_suite, true);
-    assert.equal(fullSuite[0].total_wall_seconds, 900);
+    assert.equal(fullSuite[0].total_wall_seconds, total * 100);
 
     assert.equal(partial.length, 1);
-    assert.equal(partial[0].recipe_id, 'recipe-eight');
-    assert.equal(partial[0].covered_count, 8);
-    assert.equal(partial[0].core_total, 9);
+    assert.equal(partial[0].recipe_id, 'recipe-partial');
+    assert.equal(partial[0].covered_count, oneLess);
+    assert.equal(partial[0].core_total, total);
     assert.equal(partial[0].is_full_suite, false);
     assert.equal(partial[0].tracks.some((t) => t.track_id === 't6_homo_turing'), false);
     assert.equal(partial[0].tracks.some((t) => t.track_id === 't99_experimental_sandbox'), false);
   });
 
-  it('computes weighted score accurately and excludes review tracks from cleanliness', () => {
+  it('computes weighted score using review_composite for review tracks and excludes review cleanliness', () => {
     const entries = [
       makeEntry({
         recipe_id: 'weighted-test',
@@ -232,7 +241,14 @@ describe('Group 1: 9/9 vs 8/9 vs t6_homo_turing and unknown tracks', () => {
         recipe_id: 'weighted-test',
         track_id: 't4_review_audit',
         track_kind: 'review',
-        score: { pass_rate: 0.0, cleanliness: 0.1, wall_seconds: 20, estimated_total_usd: 2 },
+        score: {
+          pass_rate: 0.0,
+          review_f1: 0.6,
+          finding_recall: 0.8,
+          cleanliness: 0.1,
+          wall_seconds: 20,
+          estimated_total_usd: 2,
+        },
       }),
       makeEntry({
         recipe_id: 'weighted-test',
@@ -244,12 +260,33 @@ describe('Group 1: 9/9 vs 8/9 vs t6_homo_turing and unknown tracks', () => {
     const { partial } = aggregateCompositeRecipes(entries);
     assert.equal(partial.length, 1);
     const row = partial[0];
-    // Weights: t1=1, t4=1, t9=3 -> sum=5; weighted=(1*1 + 1*0 + 3*0.5)/5 = 2.5/5 = 0.5
-    assert.ok(Math.abs(row.weighted_score - 0.5) < 1e-12);
-    // Unweighted: (1 + 0 + 0.5)/3 = 0.5
-    assert.ok(Math.abs(row.unweighted_score - 0.5) < 1e-12);
+    // Review composite: 0.5 * 0.6 + 0.5 * 0.8 = 0.7 (not pass_rate 0.0)
+    // Weights: t1=1, t4=1, t9=3 -> sum=5; weighted=(1*1 + 1*0.7 + 3*0.5)/5 = 3.2/5 = 0.64
+    assert.ok(Math.abs(row.weighted_score - 0.64) < 1e-12);
+    // Unweighted: (1 + 0.7 + 0.5)/3 = 2.2/3
+    assert.ok(Math.abs(row.unweighted_score - 2.2 / 3) < 1e-12);
     // Review track t4 cleanliness (0.1) MUST be excluded -> mean(0.8, 0.6) = 0.7
     assert.ok(Math.abs(row.mean_cleanliness - 0.7) < 1e-12);
+  });
+
+  it('computes getReviewCompositeScore with proper fallbacks', () => {
+    assert.ok(
+      Math.abs(
+        getReviewCompositeScore({ pass_rate: 0.2, review_f1: 0.6, finding_recall: 0.8 }) - 0.7,
+      ) < 1e-12,
+    );
+    assert.equal(
+      getReviewCompositeScore({ pass_rate: 0.2, review_f1: 0.6, finding_recall: null }),
+      0.6,
+    );
+    assert.equal(
+      getReviewCompositeScore({ pass_rate: 0.4, review_f1: null, finding_recall: 0.9 }),
+      0.4,
+    );
+    assert.equal(
+      getReviewCompositeScore({ pass_rate: Number.NaN, review_f1: null, finding_recall: null }),
+      null,
+    );
   });
 });
 
@@ -335,32 +372,34 @@ describe('Group 2: Deterministic dedupe & trust boundaries', () => {
   });
 
   it('never lets pending elevate a recipe into fullSuite unless allowPendingForPrimary is true', () => {
-    const eightVerified = makeSuiteEntries(
+    const total = CORE_ENGINEERING_TRACKS.length;
+    const oneLess = total - 1;
+    const verifiedExceptLast = makeSuiteEntries(
       'pending-gap',
       { trust_tier: 'diff-verified' },
-      CORE_ENGINEERING_TRACKS.slice(0, 8),
+      CORE_ENGINEERING_TRACKS.slice(0, oneLess),
     );
     const onePending = makeEntry({
       recipe_id: 'pending-gap',
       recipe_fingerprint: 'fp-pending-gap',
-      track_id: CORE_ENGINEERING_TRACKS[8],
+      track_id: CORE_ENGINEERING_TRACKS[oneLess],
       trust_tier: 'pending',
     });
 
-    const defaultRes = aggregateCompositeRecipes([...eightVerified, onePending]);
+    const defaultRes = aggregateCompositeRecipes([...verifiedExceptLast, onePending]);
     assert.equal(defaultRes.fullSuite.length, 0);
-    assert.equal(defaultRes.partial[0].covered_count, 8);
+    assert.equal(defaultRes.partial[0].covered_count, oneLess);
 
-    const includedRes = aggregateCompositeRecipes([...eightVerified, onePending], {
+    const includedRes = aggregateCompositeRecipes([...verifiedExceptLast, onePending], {
       includePending: true,
     });
     assert.equal(includedRes.fullSuite.length, 0);
     assert.equal(includedRes.partial.length, 1);
-    assert.equal(includedRes.partial[0].covered_count, 9);
+    assert.equal(includedRes.partial[0].covered_count, total);
     assert.equal(includedRes.partial[0].is_full_suite, false);
     assert.equal(includedRes.partial[0].min_trust_tier, 'pending');
 
-    const allowedRes = aggregateCompositeRecipes([...eightVerified, onePending], {
+    const allowedRes = aggregateCompositeRecipes([...verifiedExceptLast, onePending], {
       allowPendingForPrimary: true,
     });
     assert.equal(allowedRes.fullSuite.length, 1);
@@ -391,13 +430,13 @@ describe('Group 3: Strict missing USD vs genuine $0 cost', () => {
     const byId = new Map(fullSuite.map((r) => [r.recipe_id, r]));
 
     assert.equal(byId.get('partial-usd').total_estimated_usd, null);
-    assert.equal(byId.get('partial-usd').usd_covered_count, 8);
+    assert.equal(byId.get('partial-usd').usd_covered_count, CORE_ENGINEERING_TRACKS.length - 1);
 
     assert.equal(byId.get('no-usd').total_estimated_usd, null);
     assert.equal(byId.get('no-usd').usd_covered_count, 0);
 
     assert.strictEqual(byId.get('free-usd').total_estimated_usd, 0);
-    assert.equal(byId.get('free-usd').usd_covered_count, 9);
+    assert.equal(byId.get('free-usd').usd_covered_count, CORE_ENGINEERING_TRACKS.length);
   });
 });
 
@@ -498,6 +537,16 @@ describe('ChartDatum adapters & real leaderboard smoke check', () => {
       total_tests: null,
       score: { pass_rate: 1 / 3, review_f1: 0, finding_recall: 0.85, estimated_total_usd: 0.5, passed_tests: null, total_tests: null },
     });
+    const datumComposite = entryToChartDatum(reviewEntry, 'review_composite');
+    assert.ok(datumComposite !== null);
+    assert.ok(Math.abs(datumComposite.y_val - 0.425) < 1e-12);
+    assert.equal(datumComposite.y_display, '42.5%');
+    assert.equal(datumComposite.secondary_metric, 'F1 0.0% / Recall 85.0%');
+
+    assert.ok(Math.abs(getYValue(reviewEntry, 'pass_rate') - 1 / 3) < 1e-12);
+    assert.equal(getYValue(reviewEntry, 'review_f1'), 0);
+    assert.ok(Math.abs(getYValue(reviewEntry, 'review_composite') - 0.425) < 1e-12);
+
     const datumF1 = entryToChartDatum(reviewEntry, 'review_f1');
     assert.ok(datumF1 !== null);
     assert.equal(datumF1.effort_group_key, 'agy::claude-opus-5-5');
@@ -522,7 +571,7 @@ describe('ChartDatum adapters & real leaderboard smoke check', () => {
     const { partial } = aggregateCompositeRecipes([reviewEntry]);
     const compDatum = compositeRowToChartDatum(partial[0]);
     assert.equal(compDatum.is_composite, true);
-    assert.equal(compDatum.covered_label, '1/9 赛道');
+    assert.equal(compDatum.covered_label, `1/${CORE_ENGINEERING_TRACKS.length} 赛道`);
     assert.equal(compDatum.effort_group_key, 'agy::claude-opus-5-5');
   });
 

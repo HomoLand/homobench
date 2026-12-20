@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "id": "hybrid-astra-plan-helium-code-review",
+  "name": "Astra Plan & Audit + Helium Zerg",
+  "author": "HomoBench Official",
+  "description": "Helium Medium scouts, Codex Astra High plans and audits read-only, Helium Medium implements, Helium High reworks on block.",
+  "topology": "pipeline_review",
+  "nodes": {
+    "scout": { "harness": "agy", "model": "gemini-helium-medium" },
+    "plan": { "harness": "codex", "model": "gpt-6.3-astra", "effort": "high" },
+    "code": { "harness": "agy", "model": "gemini-helium-medium" },
+    "review": { "harness": "codex", "model": "gpt-6.3-astra", "effort": "high" },
+    "rework": { "harness": "agy", "model": "gemini-helium-high" }
+  },
+  "reviewers": [
+    { "harness": "agy", "model": "gemini-helium-high" },
+    { "harness": "codex", "model": "gpt-6.3-astra", "effort": "high" }
+  ]
+}

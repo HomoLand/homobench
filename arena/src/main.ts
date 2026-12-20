@@ -6,6 +6,7 @@ import {
   compareTrackOrder,
   compositeRowToChartDatum,
   computeEngineeringTitle,
+  CORE_ENGINEERING_TRACKS,
   EFFORT_ORDER,
   entryToChartDatum,
   escapeHtml,
@@ -23,6 +24,7 @@ import {
   getAuthorProfile,
   getEntryEffort,
   getPassedTotal,
+  getReviewCompositeScore,
   getTrackWeight,
   isTimedOut,
   loadLeaderboard,
@@ -113,11 +115,12 @@ const DEFAULT_TRACK_LIST = [
   { id: 't3_repo_debug', title: 'Multi-Subsystem Debug', kind: 'coding' as const },
   { id: 't4_review_audit', title: 'Cross-File Code Review', kind: 'review' as const },
   { id: 't5_mini_kv_engine', title: 'LSM + WAL + MVCC KV Engine', kind: 'coding' as const },
-  { id: 't6_homo_turing', title: '说人话 / Homo 定型文拟人测试', kind: 'turing' as const },
   { id: 't7_brownfield_feature_evolution', title: 'Brownfield SaaS Billing Evolution', kind: 'coding' as const },
   { id: 't8_consensus_chaos_engine', title: 'Raft-Lite KV Engine & Chaos Verifier', kind: 'coding' as const },
   { id: 't9_optimizing_compiler', title: 'Optimizing Compiler & 4-Reg Allocator', kind: 'coding' as const },
   { id: 't10_cost_query_optimizer', title: 'Cost-Based SQL Query Optimizer', kind: 'coding' as const },
+  { id: 't11_perf_optimizer', title: 'TracePerf Incremental Time-Series & Dependency Analytics Optimizer', kind: 'coding' as const },
+  { id: 't6_homo_turing', title: '说人话 / Homo 定型文拟人测试', kind: 'turing' as const },
 ];
 
 function readInitialTheme(): ThemeMode {
@@ -186,7 +189,7 @@ const state: AppState = {
 const appRoot = document.querySelector<HTMLDivElement>('#app')!;
 
 const WEIGHT_FORMULA_TEXT =
-  '加权综合分：基础 T1-T4 (1x) · 系统 T5/T7/T8 (1.5x) · 硬核 T9/T10 (3x) · 不含 T6 说人话';
+  '加权综合分：基础 T1-T4 (1x) · 系统 T5/T7/T8 (1.5x) · 硬核 T9/T10/T11 (3x) · 不含 T6 说人话';
 
 let refreshSeq = 0;
 
@@ -358,8 +361,9 @@ function renderShell(): void {
               <button type="button" class="segmented-item" data-chartmode="ternary">不可能三角</button>
             </div>
             <div class="segmented" role="group" aria-label="Y axis metric" id="yaxis-toggle" hidden>
-              <button type="button" class="segmented-item is-active" data-yaxis="pass_rate">Pass rate</button>
+              <button type="button" class="segmented-item is-active" data-yaxis="review_composite">综合 (F1+Recall)</button>
               <button type="button" class="segmented-item" data-yaxis="review_f1">Review F1</button>
+              <button type="button" class="segmented-item" data-yaxis="pass_rate">Verdict</button>
             </div>
             <div class="segmented" role="group" aria-label="X axis metric" id="xaxis-toggle">
               <button type="button" class="segmented-item is-active" data-xaxis="wall_seconds">耗时 (Wall)</button>
@@ -404,9 +408,9 @@ function renderShell(): void {
       <section class="panel partial-coverage-panel" id="partial-coverage-section" aria-labelledby="partial-heading" hidden>
         <div class="panel-header">
           <div class="panel-heading-group">
-            <h2 class="panel-title partial-title" id="partial-heading">部分覆盖配方（未满 9/9 工程赛道，不纳入综合帕累托前沿）</h2>
+            <h2 class="panel-title partial-title" id="partial-heading">部分覆盖配方（未满 ${CORE_ENGINEERING_TRACKS.length}/${CORE_ENGINEERING_TRACKS.length} 工程赛道，不纳入综合帕累托前沿）</h2>
             <p class="panel-caption">
-              以下配方尚未完成全部 9 条核心工程赛道（或仅含待复核 pending 提交），仅作进度参考展示，不参与主榜综合前沿计算。
+              以下配方尚未完成全部 ${CORE_ENGINEERING_TRACKS.length} 条核心工程赛道（或仅含待复核 pending 提交），仅作进度参考展示，不参与主榜综合前沿计算。
             </p>
           </div>
           <span class="source-caption tabular" id="partial-count"></span>
@@ -421,7 +425,7 @@ function renderShell(): void {
     </main>
 
     <footer class="site-footer">
-      <span>HomoBench v0.4 · <a href="https://homo.land" target="_blank" rel="noopener noreferrer">homo.land</a> · zero-LLM deterministic grading.</span>
+      <span>HomoBench v0.5 · <a href="https://homo.land" target="_blank" rel="noopener noreferrer">homo.land</a> · zero-LLM deterministic grading.</span>
       <span id="footer-meta"></span>
     </footer>
 
@@ -647,10 +651,10 @@ function renderTrackTabs(): void {
         state.selectedCompositeId = null;
       }
       const trackMeta = tracks.find((t) => t.id === nextTrack);
-      if (trackMeta?.kind !== 'review' && state.yAxis === 'review_f1') {
+      if (trackMeta?.kind === 'review') {
+        state.yAxis = 'review_composite';
+      } else {
         state.yAxis = 'pass_rate';
-      } else if (trackMeta?.kind === 'review') {
-        state.yAxis = 'review_f1';
       }
       renderAll();
     });
@@ -921,7 +925,7 @@ function renderTable(entries: LeaderboardEntry[]): void {
 
 function getCompositeGroups(): { fullSuite: CompositeRecipeRow[]; partial: CompositeRecipeRow[] } {
   const entries = state.payload?.entries ?? [];
-  // B5: Pre-aggregation filter ONLY by trust_tier / includePending so recipe 9-track integrity stays intact.
+  // B5: Pre-aggregation filter ONLY by trust_tier / includePending so recipe core-track integrity stays intact.
   const preFiltered = entries.filter((entry) => {
     if (entry.trust_tier === 'rejected') return false;
     if (!state.includePending && entry.trust_tier === 'pending') return false;
@@ -1092,7 +1096,8 @@ function renderCompositeTables(fullSuite: CompositeRecipeRow[], partial: Composi
   const partialBody = document.getElementById('partial-table-body')!;
   const partialCount = document.getElementById('partial-count')!;
 
-  countEl.textContent = `${fullSuite.length} ${fullSuite.length === 1 ? 'recipe' : 'recipes'} (9/9)`;
+  const coreTotal = fullSuite[0]?.core_total ?? partial[0]?.core_total ?? CORE_ENGINEERING_TRACKS.length;
+  countEl.textContent = `${fullSuite.length} ${fullSuite.length === 1 ? 'recipe' : 'recipes'} (${coreTotal}/${coreTotal})`;
 
   const columns: Array<{ key: SortColumn | null; label: string; align?: 'right' }> = [
     { key: 'rank', label: 'Rank' },
@@ -1146,7 +1151,7 @@ function renderCompositeTables(fullSuite: CompositeRecipeRow[], partial: Composi
   if (fullSuite.length === 0) {
     const emptyMsg =
       partial.length > 0
-        ? '当前筛选下无跑满 9/9 核心工程赛道的配方。请在下方查看部分覆盖配方，或切换单赛道。'
+        ? `当前筛选下无跑满 ${coreTotal}/${coreTotal} 核心工程赛道的配方。请在下方查看部分覆盖配方，或切换单赛道。`
         : '当前筛选条件下没有匹配的工程配方。';
     tbody.innerHTML = `<tr><td colspan="${columns.length}" class="table-empty">${escapeHtml(emptyMsg)}</td></tr>`;
   } else {
@@ -1336,10 +1341,11 @@ function renderAll(): void {
     const { fullSuite, partial } = getCompositeGroups();
     const chartData = fullSuite.map(compositeRowToChartDatum);
     const byCompositeId = new Map(fullSuite.map((row) => [row.id, row]));
+    const coreTotal = fullSuite[0]?.core_total ?? partial[0]?.core_total ?? CORE_ENGINEERING_TRACKS.length;
     const emptyMessage =
       fullSuite.length === 0
         ? partial.length > 0
-          ? '当前筛选下没有跑满 9/9 核心工程赛道的配方。请在下方查看部分覆盖配方，或切换上方单赛道。'
+          ? `当前筛选下没有跑满 ${coreTotal}/${coreTotal} 核心工程赛道的配方。请在下方查看部分覆盖配方，或切换上方单赛道。`
           : '当前筛选条件下没有匹配的工程配方。'
         : undefined;
 
@@ -1378,20 +1384,20 @@ function renderAll(): void {
 
     paretoHeading.textContent = isTernary ? '不可能三角 (质量 × 速度 × 省钱)' : 'All Bench 帕累托气泡图';
     paretoCaption.textContent = isTernary
-      ? '仅纳入跑满 9/9 核心工程赛道的配方；未报成本配方独立列于左侧「仅质×速」参考轨，点击气泡查看赛道明细。'
-      : '仅纳入跑满 9/9 核心工程赛道的配方。越靠左上越强，气泡面积编码第三维指标；点击气泡查看赛道明细。';
+      ? `仅纳入跑满 ${coreTotal}/${coreTotal} 核心工程赛道的配方；未报成本配方独立列于左侧「仅质×速」参考轨，点击气泡查看赛道明细。`
+      : `仅纳入跑满 ${coreTotal}/${coreTotal} 核心工程赛道的配方。越靠左上越强，气泡面积编码第三维指标；点击气泡查看赛道明细。`;
 
     renderChartFooter(chartData, chartResult, true);
 
     tableHeading.textContent = 'All Bench 综合榜单';
     tableCaption.textContent =
-      '按 9 条核心工程赛道加权聚合（不含 T6 说人话）。点击表头排序，点击任意行展开赛道明细。';
+      `按 ${coreTotal} 条核心工程赛道加权聚合（不含 T6 说人话）。点击表头排序，点击任意行展开赛道明细。`;
 
     const frontierLabel =
       chartResult.frontierDimension === '3d' ? '3D 帕累托最优' : '帕累托最优';
     summaryEl.innerHTML = `
       <span class="tabular">
-        <strong>${fullSuite.length}</strong> 个满覆盖配方 (9/9) ·
+        <strong>${fullSuite.length}</strong> 个满覆盖配方 (${coreTotal}/${coreTotal}) ·
         <strong>${partial.length}</strong> 个部分覆盖配方 ·
         <strong>${state.frontierIds.size}</strong> ${frontierLabel}
         ${!isTernary && state.xAxis === 'estimated_total_usd' && chartResult.excludedNullCostCount > 0 ? ` · ${chartResult.excludedNullCostCount} 个缺报价` : ''}
@@ -1415,11 +1421,13 @@ function renderAll(): void {
     }
 
     const yLabel =
-      state.yAxis === 'review_f1'
-        ? 'Review F1'
-        : isTuringTrack
-          ? '拟人综合分'
-          : 'Pass / accuracy';
+      state.yAxis === 'review_composite'
+        ? 'Review 综合 (F1+Recall)'
+        : state.yAxis === 'review_f1'
+          ? 'Review F1'
+          : isTuringTrack
+            ? '拟人综合分'
+            : 'Pass / accuracy';
 
     const onSelectEntryDatum = (datum: ChartDatum): void => {
       const entry = byEntryId.get(datum.id);
@@ -1778,10 +1786,13 @@ function openCompositeDrawer(row: CompositeRecipeRow): void {
       const e = item.entry;
       const timedOut = isTimedOut(e);
       const isReview = e.track_kind === 'review';
-      const reviewF1Line =
-        isReview && e.score.review_f1 !== null
-          ? `<span class="pass-subline">F1 ${formatPct(e.score.review_f1)}</span>`
-          : '';
+      const reviewComposite = isReview ? getReviewCompositeScore(e.score) : null;
+      const scoreMainText = isReview
+        ? formatPct(reviewComposite, 1)
+        : formatPassDisplay(e);
+      const reviewSubline = isReview
+        ? `<span class="pass-subline">F1 ${formatPct(e.score.review_f1)} / Recall ${formatPct(e.score.finding_recall)}</span>`
+        : '';
       const timeoutLine = timedOut ? '<span class="pass-timeout-note">(timeout)</span>' : '';
       const costText =
         e.score.estimated_total_usd !== null
@@ -1792,8 +1803,8 @@ function openCompositeDrawer(row: CompositeRecipeRow): void {
           <td><strong>${escapeHtml(shortTrackLabel(item.track_id))}</strong></td>
           <td class="num">${escapeHtml(formatWeightLabel(getTrackWeight(item.track_id)))}</td>
           <td class="num">
-            <span class="pass-cell-main">${escapeHtml(formatPassDisplay(e))}</span>
-            ${reviewF1Line}
+            <span class="pass-cell-main">${escapeHtml(scoreMainText)}</span>
+            ${reviewSubline}
             ${timeoutLine}
           </td>
           <td class="num">${escapeHtml(formatDurationCompact(e.score.wall_seconds))}</td>
