@@ -230,8 +230,30 @@ export interface LoadResult {
 export type XAxisMetric = 'wall_seconds' | 'estimated_total_usd';
 export type YAxisMetric = 'pass_rate' | 'review_f1' | 'review_composite';
 
-export type ChartViewMode = 'pareto' | 'ternary';
+export type ChartViewMode = 'dual' | 'scorecard' | 'ternary';
 export type XScaleMode = 'log' | 'linear';
+export type ScorecardSortKey = 'quality' | 'balance' | 'speed' | 'cost';
+
+export type QuickPickKind = 'quality' | 'balanced' | 'value' | 'budget';
+
+export interface QuickPickItem {
+  kind: QuickPickKind;
+  badge: string;
+  reason: string;
+  row: CompositeRecipeRow;
+}
+
+export interface ScorecardRow {
+  datum: ChartDatum;
+  displayLabel: string;
+  qualityScore: number;
+  speedScore: number;
+  costScore: number | null;
+  balanceScore: number;
+  isFrontier3D: boolean;
+  isFrontierSpeed: boolean;
+  isFrontierCost: boolean;
+}
 
 export type ModelFamily =
   | 'helium'
@@ -321,6 +343,8 @@ export interface ChartDatum {
 export interface ChartRenderResult {
   frontierIds: Set<string>;
   frontierDimension: '2d' | '3d' | 'none';
+  frontierSpeedIds?: Set<string>;
+  frontierCostIds?: Set<string>;
   plottedCount: number;
   pricedCount: number;
   unpricedCount: number;

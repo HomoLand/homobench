@@ -8,6 +8,8 @@ import type {
   LeaderboardPayload,
   LoadResult,
   ModelFamily,
+  QuickPickItem,
+  ScorecardRow,
   SubmissionAcceptedResponse,
   TeaMapStatus,
   TeaStatus,
@@ -940,39 +942,57 @@ export function shortTrackCode(trackId: string): string {
 
 export function shortTrackLabel(trackId: string): string {
   const map: Record<string, string> = {
-    t1_state_machine: 'T1 Ledger',
-    t2_parallel_hub: 'T2 Plugin hub',
-    t3_repo_debug: 'T3 Debug',
-    t4_review_audit: 'T4 Review',
-    t5_mini_kv_engine: 'T5 KV Engine',
+    t1_state_machine: 'T1 状态机',
+    t2_parallel_hub: 'T2 并行插件',
+    t3_repo_debug: 'T3 跨仓排障',
+    t4_review_audit: 'T4 代码审查',
+    t5_mini_kv_engine: 'T5 KV引擎',
     t6_homo_turing: 'T6 说人话',
-    t7_brownfield_feature_evolution: 'T7 Brownfield',
-    t8_consensus_chaos_engine: 'T8 Raft Chaos',
-    t9_optimizing_compiler: 'T9 Compiler',
-    t10_cost_query_optimizer: 'T10 SQL Opt',
-    t11_perf_optimizer: 'T11 Perf Opt',
+    t7_brownfield_feature_evolution: 'T7 老库演进',
+    t8_consensus_chaos_engine: 'T8 Raft混沌',
+    t9_optimizing_compiler: 'T9 编译器',
+    t10_cost_query_optimizer: 'T10 SQL优化',
+    t11_perf_optimizer: 'T11 性能调优',
   };
   return map[trackId] ?? shortTrackCode(trackId);
 }
 
+export const TRACK_INTRO_ZH: Readonly<Record<string, string>> = {
+  t1_state_machine: '账本与预授权结算状态机：考察边界状态转换、幂等性与并发扣款正确性。',
+  t2_parallel_hub: '遥测与报表插件中心：考察多模块并发协作、接口解耦与批量任务编排。',
+  t3_repo_debug: '多子系统综合排障：在陌生仓库中定位跨模块隐蔽缺陷并给出最小精准修复。',
+  t4_review_audit: '跨文件代码审查：识别隐藏缺陷与安全风险，同时控制误报率与阻断准确率。',
+  t5_mini_kv_engine: 'LSM + WAL + MVCC 键值引擎：实现崩溃恢复、快照隔离与压缩合并逻辑。',
+  t7_brownfield_feature_evolution: '老旧 SaaS 计费系统演进：在遗留代码约束下叠加新计费规则并保持向后兼容。',
+  t8_consensus_chaos_engine: 'Raft-Lite 键值引擎与混沌验证：在丢包、分区与节点重启下保证日志一致性。',
+  t9_optimizing_compiler: '优化编译器与四寄存器分配器：完成 IR 变换、活跃变量分析与寄存器着色。',
+  t10_cost_query_optimizer: '基于代价的 SQL 查询优化器：实现连接重排、索引选择与统计信息代价估算。',
+  t11_perf_optimizer: '增量时序与依赖分析性能调优：重构热点算法，兼顾正确性与大数据集延迟阈值。',
+  t6_homo_turing: '说人话与定型文拟人测试：在保留事实的前提下消除 AI 八股味，娱乐附赛不计入工程总分。',
+};
+
+export function getTrackIntroZh(trackId: string, fallbackTitle?: string): string {
+  return TRACK_INTRO_ZH[trackId] ?? fallbackTitle ?? shortTrackLabel(trackId);
+}
+
 export function formatTopology(topology: string): string {
   const map: Record<string, string> = {
-    solo: 'Solo',
-    plan_code: 'Plan + code',
-    scout_plan_code: 'Scout + plan + code',
-    plan_zerg: 'Plan + parallel',
-    pipeline_review: 'Pipeline review',
-    dual_review: 'Dual review',
+    solo: '单模型',
+    plan_code: '规划+编码',
+    scout_plan_code: '侦察+规划+编码',
+    plan_zerg: '规划+并行',
+    pipeline_review: '流水线+审查',
+    dual_review: '双审把关',
   };
   return map[topology] ?? topology.replaceAll('_', ' ');
 }
 
 export function trustLabel(tier: LeaderboardEntry['trust_tier']): string {
   const map: Record<LeaderboardEntry['trust_tier'], string> = {
-    official: 'Official',
-    'diff-verified': 'Diff verified',
-    pending: 'Pending',
-    rejected: 'Rejected',
+    official: '官方复核',
+    'diff-verified': 'Diff 复测',
+    pending: '待复核',
+    rejected: '已拒绝',
   };
   return map[tier];
 }
@@ -980,13 +1000,13 @@ export function trustLabel(tier: LeaderboardEntry['trust_tier']): string {
 export function trustScopeText(tier: LeaderboardEntry['trust_tier']): string {
   switch (tier) {
     case 'official':
-      return 'Executed and verified on the official maintainer runner. Scores and execution traces are recorded directly by the harness.';
+      return '在官方维护者环境中独立运行并复测通过，得分与执行遥测由测试框架直接记录。';
     case 'diff-verified':
-      return 'Final artifact passed independent deterministic re-grade. Wall clock, token counts, and harness/model traces remain self-declared unless trust tier is official.';
+      return '最终代码补丁或评审产物已通过零 LLM 确定性独立复测；耗时、Token 与费用字段为提交方自报遥测数据。';
     case 'pending':
-      return 'Uploaded via API and awaiting secret-free CI re-grade. Displayed scores and traces are self-declared.';
+      return '已通过接口上传，正等待无密钥 CI 确定性复测；当前显示的得分与遥测均为自报数据。';
     case 'rejected':
-      return 'Rejected during validation or re-grade due to hash mismatch, mock detection, or tampered score claims.';
+      return '在校验或复测阶段因赛道哈希不匹配、模拟运行检测或分数篡改而被拒绝。';
   }
 }
 
@@ -1096,9 +1116,9 @@ export const MODEL_FAMILY_META: Readonly<
   carbon: { label: 'Carbon', cssVar: '--fam-carbon' },
   neon: { label: 'Neon', cssVar: '--fam-neon' },
   claude: { label: 'Claude', cssVar: '--fam-claude' },
-  open: { label: 'Open', cssVar: '--fam-open' },
-  multi: { label: 'Multi', cssVar: '--fam-multi' },
-  other: { label: 'Other', cssVar: '--fam-other' },
+  open: { label: '开源模型', cssVar: '--fam-open' },
+  multi: { label: '多模型混合', cssVar: '--fam-multi' },
+  other: { label: '其他', cssVar: '--fam-other' },
 };
 
 export function getModelFamily(
@@ -1735,4 +1755,343 @@ export function computeTernaryCoords(
   });
 
   return { priced, rail, frontier3D };
+}
+
+// ---------------------------------------------------------------------------
+// HomoBench v0.5.1 Readability Helpers (Label Disambiguation, Quick Picks, Scorecard)
+// ---------------------------------------------------------------------------
+
+function formatHarnessPrefix(harnesses: readonly string[]): string {
+  const first = (harnesses[0] ?? '').trim().toLowerCase();
+  const map: Readonly<Record<string, string>> = {
+    agy: 'AGY',
+    antigravity: 'AGY',
+    codex: 'Codex',
+    pi: 'Pi',
+    opencode: 'OpenCode',
+    claude: 'Claude',
+  };
+  if (harnesses.length > 1) return '混';
+  return map[first] ?? (first ? first[0].toUpperCase() + first.slice(1) : '');
+}
+
+function compactHybridChartLabel(label: string): string {
+  const parts = label
+    .split(/\s*\+\s*/)
+    .map((segment) => {
+      const cleaned = segment
+        .replace(/\b(plan|audit|zerg|code|review|scout|rework|codex|antigravity|agy|pi|opencode)\b/gi, ' ')
+        .replace(/[&/]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const firstToken = cleaned.split(' ').filter(Boolean)[0] ?? '';
+      return firstToken;
+    })
+    .filter(Boolean);
+
+  if (parts.length >= 2) {
+    return clampLabel(`混·${parts.slice(0, 3).join('+')}`, 20);
+  }
+  return clampLabel(`混·${shortRecipeLabel(label, null)}`, 20);
+}
+
+/**
+ * Produces collision-free, concise chart labels for a set of ChartDatums.
+ * Keeps `shortRecipeLabel()` untouched for backward compatibility while
+ * disambiguating duplicate short names (e.g. Codex·Astra-H vs Pi·Astra-H)
+ * and cleaning verbose multi-agent pipeline titles.
+ */
+export function disambiguateChartLabels(data: readonly ChartDatum[]): Map<string, string> {
+  const baseMap = new Map<string, string>();
+  const counts = new Map<string, number>();
+
+  for (const d of data) {
+    const candidate =
+      d.topology !== 'solo'
+        ? compactHybridChartLabel(d.label)
+        : d.short_label || shortRecipeLabel(d.label, d.effort);
+    baseMap.set(d.id, candidate);
+    counts.set(candidate, (counts.get(candidate) ?? 0) + 1);
+  }
+
+  const resolved = new Map<string, string>();
+  const usedCounts = new Map<string, number>();
+
+  for (const d of data) {
+    const base = baseMap.get(d.id) ?? d.short_label;
+    let next = base;
+    if ((counts.get(base) ?? 0) > 1) {
+      const prefix = formatHarnessPrefix(d.harnesses);
+      if (prefix && !base.startsWith(`${prefix}·`)) {
+        next = clampLabel(`${prefix}·${base}`, 20);
+      }
+    }
+    const seen = usedCounts.get(next) ?? 0;
+    usedCounts.set(next, seen + 1);
+    resolved.set(d.id, seen === 0 ? next : clampLabel(`${next}#${seen + 1}`, 22));
+  }
+
+  return resolved;
+}
+
+/**
+ * Compact, human-readable model summary for table rows (full IDs remain in hover title & drawer).
+ */
+export function formatReadableModelSummary(models: readonly string[]): string {
+  const compact = Array.from(
+    new Set(
+      models
+        .map((raw) =>
+          raw
+            .replace(/^(openai-codex|opencode-go|google-antigravity|anthropic|google|openai)\//i, '')
+            .replace(/^gemini-4-/i, '')
+            .replace(/^gemini-/i, '')
+            .trim(),
+        )
+        .filter(Boolean),
+    ),
+  );
+  if (compact.length <= 2) return compact.join(' + ');
+  return `${compact.slice(0, 2).join(' + ')} 等 ${compact.length} 个`;
+}
+
+function formatQuickDuration(seconds: number): string {
+  if (!Number.isFinite(seconds)) return 'N/A';
+  if (seconds >= 3600) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.round((seconds % 3600) / 60);
+    return m > 0 ? `${h}小时${m}分` : `${h}小时`;
+  }
+  if (seconds >= 60) {
+    return `${Math.round(seconds / 60)}分钟`;
+  }
+  return `${Math.round(seconds)}秒`;
+}
+
+function formatQuickUsd(usd: number | null): string {
+  if (!isValidUsd(usd)) return '订阅制';
+  if (usd >= 10) return `$${usd.toFixed(2)}`;
+  if (usd >= 1) return `$${usd.toFixed(2)}`;
+  return `$${usd.toFixed(3)}`;
+}
+
+/**
+ * Dynamically selects up to 4 plain-Chinese decision picks from full-suite composite rows.
+ * Never hardcodes recipe IDs or metrics; gracefully deduplicates on small filtered subsets.
+ */
+export function computeQuickPicks(fullSuite: readonly CompositeRecipeRow[]): QuickPickItem[] {
+  if (fullSuite.length < 2) return [];
+
+  const picks: QuickPickItem[] = [];
+  const pickedIds = new Set<string>();
+
+  // 1. Highest weighted quality (tie-break: fastest wall clock).
+  const byQuality = [...fullSuite].sort((a, b) => {
+    if (Math.abs(b.weighted_score - a.weighted_score) > 1e-9) {
+      return b.weighted_score - a.weighted_score;
+    }
+    return a.total_wall_seconds - b.total_wall_seconds;
+  });
+  const topQuality = byQuality[0];
+  pickedIds.add(topQuality.id);
+  picks.push({
+    kind: 'quality',
+    badge: '最高质量',
+    reason: `10 题均分 ${formatPct(topQuality.unweighted_score, 1)}，全榜最高加权得分`,
+    row: topQuality,
+  });
+
+  // 2. Balanced flagship: fastest within ~2.5% of top quality (preferring a distinct recipe).
+  const topTierPool = fullSuite.filter(
+    (r) => !pickedIds.has(r.id) && r.weighted_score >= topQuality.weighted_score - 0.025,
+  );
+  const balancedPool =
+    topTierPool.length > 0
+      ? topTierPool
+      : fullSuite.filter((r) => !pickedIds.has(r.id) && r.weighted_score >= topQuality.weighted_score - 0.06);
+  if (balancedPool.length > 0) {
+    balancedPool.sort((a, b) => {
+      if (Math.abs(a.total_wall_seconds - b.total_wall_seconds) > 1e-6) {
+        return a.total_wall_seconds - b.total_wall_seconds;
+      }
+      return b.weighted_score - a.weighted_score;
+    });
+    const balanced = balancedPool[0];
+    pickedIds.add(balanced.id);
+    const speedup =
+      balanced.total_wall_seconds > 0
+        ? topQuality.total_wall_seconds / balanced.total_wall_seconds
+        : 1;
+    const scoreGapPct = Math.max(0, (topQuality.weighted_score - balanced.weighted_score) * 100);
+    const reason =
+      speedup >= 1.15
+        ? `比最高分快 ${speedup.toFixed(1)} 倍，分差仅 ${scoreGapPct.toFixed(1)}%`
+        : `高分段速度与稳定性最均衡`;
+    picks.push({
+      kind: 'balanced',
+      badge: '主力推荐',
+      reason,
+      row: balanced,
+    });
+  }
+
+  // 3. Value sweet spot: cheapest priced recipe in the high-accuracy tier (>= 93% or within 6% of top).
+  const pricedRemaining = fullSuite.filter(
+    (r) => !pickedIds.has(r.id) && isValidUsd(r.total_estimated_usd),
+  );
+  const highScoreFloor = Math.min(0.93, Math.max(0.85, topQuality.weighted_score - 0.06));
+  const valuePool = pricedRemaining.filter((r) => r.weighted_score >= highScoreFloor);
+  const usedHighTier = valuePool.length > 0;
+  const effectiveValuePool = usedHighTier ? valuePool : pricedRemaining;
+  if (effectiveValuePool.length > 0) {
+    effectiveValuePool.sort((a, b) => {
+      const ca = a.total_estimated_usd as number;
+      const cb = b.total_estimated_usd as number;
+      if (Math.abs(ca - cb) > 1e-9) return ca - cb;
+      return b.weighted_score - a.weighted_score;
+    });
+    const valuePick = effectiveValuePool[0];
+    pickedIds.add(valuePick.id);
+    const refCost = isValidUsd(topQuality.total_estimated_usd)
+      ? topQuality.total_estimated_usd
+      : null;
+    const savedPct =
+      refCost && refCost > 0 && isValidUsd(valuePick.total_estimated_usd)
+        ? Math.round((1 - valuePick.total_estimated_usd / refCost) * 100)
+        : 0;
+    const reason = !usedHighTier
+      ? `兼顾得分与预算的备选方案（${formatQuickUsd(valuePick.total_estimated_usd)}）`
+      : savedPct >= 15
+        ? `高分段高性价比，比榜首省 ${savedPct}%`
+        : `高分段低成本备选（${formatQuickUsd(valuePick.total_estimated_usd)}）`;
+    picks.push({
+      kind: 'value',
+      badge: '性价比甜点',
+      reason,
+      row: valuePick,
+    });
+  }
+
+  // 4. Fastest & cheapest budget option among remaining recipes (>= 80% quality floor when available).
+  const remaining = fullSuite.filter((r) => !pickedIds.has(r.id));
+  if (remaining.length > 0) {
+    const pricedBudget = remaining.filter(
+      (r) => isValidUsd(r.total_estimated_usd) && r.weighted_score >= 0.8,
+    );
+    const budgetPool =
+      pricedBudget.length > 0
+        ? pricedBudget
+        : remaining.filter((r) => r.weighted_score >= 0.8).length > 0
+          ? remaining.filter((r) => r.weighted_score >= 0.8)
+          : remaining;
+    budgetPool.sort((a, b) => {
+      const aHasUsd = isValidUsd(a.total_estimated_usd);
+      const bHasUsd = isValidUsd(b.total_estimated_usd);
+      if (aHasUsd && bHasUsd) {
+        const diff = (a.total_estimated_usd as number) - (b.total_estimated_usd as number);
+        if (Math.abs(diff) > 1e-9) return diff;
+      }
+      return a.total_wall_seconds - b.total_wall_seconds;
+    });
+    const budgetPick = budgetPool[0];
+    pickedIds.add(budgetPick.id);
+    const costBit = isValidUsd(budgetPick.total_estimated_usd)
+      ? `，总费仅 ${formatQuickUsd(budgetPick.total_estimated_usd)}`
+      : '';
+    picks.push({
+      kind: 'budget',
+      badge: '极速省钱',
+      reason: `跑完 10 题约 ${formatQuickDuration(budgetPick.total_wall_seconds)}${costBit}`,
+      row: budgetPick,
+    });
+  }
+
+  return picks;
+}
+
+/**
+ * Computes 0-100 three-dimension scorecard metrics (Quality / Speed / Cost)
+ * using honest raw pass-rate percentage for quality and log-relative 12..100
+ * efficiency scaling for speed & cost, preserving strict 3D and 2D Pareto sets.
+ */
+export function computeScorecardRows(data: readonly ChartDatum[]): ScorecardRow[] {
+  const valid = data.filter(
+    (d) => Number.isFinite(d.y_val) && Number.isFinite(d.wall_seconds) && d.wall_seconds >= 0,
+  );
+  if (valid.length === 0) return [];
+
+  const labelMap = disambiguateChartLabels(valid);
+  const frontierSpeed = computePareto2D(
+    valid.map((d) => ({ id: d.id, x: d.wall_seconds, y: d.y_val })),
+  );
+  const priced = valid.filter((d) => isValidUsd(d.estimated_total_usd));
+  const frontierCost = computePareto2D(
+    priced.map((d) => ({ id: d.id, x: d.estimated_total_usd as number, y: d.y_val })),
+  );
+  const frontier3D = computePareto3D(
+    priced.map((d) => ({
+      id: d.id,
+      y: d.y_val,
+      wall: d.wall_seconds,
+      usd: d.estimated_total_usd as number,
+    })),
+  );
+
+  // Speed log normalization -> 12..100 (higher = faster).
+  const posWalls = valid.filter((d) => d.wall_seconds > 0).map((d) => d.wall_seconds);
+  const wallFloor = posWalls.length > 0 ? Math.min(...posWalls) * 0.5 : 1;
+  const logWalls = valid.map((d) => Math.log(d.wall_seconds > 0 ? d.wall_seconds : wallFloor));
+  const minLogW = Math.min(...logWalls);
+  const maxLogW = Math.max(...logWalls);
+  const spanW = maxLogW - minLogW;
+
+  // Cost log normalization ONLY across priced items -> 12..100 (higher = cheaper).
+  const posUsds = priced
+    .filter((d) => (d.estimated_total_usd as number) > 0)
+    .map((d) => d.estimated_total_usd as number);
+  const usdFloor = posUsds.length > 0 ? Math.min(...posUsds) * 0.5 : 0.01;
+  const logUsdById = new Map<string, number>();
+  for (const d of priced) {
+    const u = d.estimated_total_usd as number;
+    logUsdById.set(d.id, Math.log(u > 0 ? u : usdFloor));
+  }
+  const logUsdVals = Array.from(logUsdById.values());
+  const minLogU = logUsdVals.length > 0 ? Math.min(...logUsdVals) : 0;
+  const maxLogU = logUsdVals.length > 0 ? Math.max(...logUsdVals) : 0;
+  const spanU = maxLogU - minLogU;
+
+  return valid.map((d, idx) => {
+    const qualityScore = Math.round(Math.max(0, Math.min(1, d.y_val)) * 100);
+    const speedScore =
+      valid.length <= 1 || spanW <= 1e-12
+        ? 50
+        : Math.round(12 + 88 * ((maxLogW - logWalls[idx]) / spanW));
+
+    let costScore: number | null = null;
+    if (logUsdById.has(d.id)) {
+      const lu = logUsdById.get(d.id)!;
+      costScore =
+        priced.length <= 1 || spanU <= 1e-12
+          ? 50
+          : Math.round(12 + 88 * ((maxLogU - lu) / spanU));
+    }
+
+    // Balance score weights quality highest (50%) + speed (25%) + cost (25%), or 60%/40% when unpriced.
+    const balanceScore =
+      costScore !== null
+        ? Math.round(qualityScore * 0.5 + speedScore * 0.25 + costScore * 0.25)
+        : Math.round(qualityScore * 0.6 + speedScore * 0.4);
+
+    return {
+      datum: d,
+      displayLabel: labelMap.get(d.id) ?? d.short_label,
+      qualityScore,
+      speedScore,
+      costScore,
+      balanceScore,
+      isFrontier3D: frontier3D.has(d.id),
+      isFrontierSpeed: frontierSpeed.has(d.id),
+      isFrontierCost: frontierCost.has(d.id),
+    };
+  });
 }

@@ -13,8 +13,12 @@ import {
   compositeRowToChartDatum,
   computePareto2D,
   computePareto3D,
+  computeQuickPicks,
+  computeScorecardRows,
   computeTernaryCoords,
+  disambiguateChartLabels,
   entryToChartDatum,
+  formatReadableModelSummary,
   getModelFamily,
   getReviewCompositeScore,
   getTrackWeight,
@@ -586,6 +590,86 @@ describe('ChartDatum adapters & real leaderboard smoke check', () => {
       assert.ok(Number.isFinite(row.unweighted_score));
       assert.ok(Number.isFinite(row.total_wall_seconds));
       assert.equal(row.tracks.some((t) => t.track_id === 't6_homo_turing'), false);
+    }
+  });
+});
+
+describe('Group 6: v0.5.1 Readability helpers (disambiguation, quick picks, scorecard)', () => {
+  it('disambiguates colliding short labels across harnesses and compacts hybrid labels', () => {
+    const e1 = makeEntry({
+      recipe_id: 'codex-astra-high',
+      recipe_name: 'Codex Astra High',
+      harnesses: ['codex'],
+      models: ['gpt-6.3-astra'],
+      effort: 'high',
+    });
+    const e2 = makeEntry({
+      recipe_id: 'pi-astra-high',
+      recipe_name: 'Pi Astra High',
+      harnesses: ['pi'],
+      models: ['openai-codex/gpt-6.3-astra'],
+      effort: 'high',
+    });
+    const e3 = makeEntry({
+      recipe_id: 'hybrid-1',
+      recipe_name: 'Astra Plan & Audit + Helium Zerg',
+      topology: 'pipeline_review',
+      harnesses: ['agy', 'codex'],
+      models: ['gemini-helium-high', 'gpt-6.3-astra'],
+      effort: 'mixed',
+    });
+
+    const data = [
+      entryToChartDatum(e1, 'pass_rate'),
+      entryToChartDatum(e2, 'pass_rate'),
+      entryToChartDatum(e3, 'pass_rate'),
+    ].filter(Boolean);
+    const map = disambiguateChartLabels(data);
+    assert.equal(map.get(e1.entry_id), 'Codex·Astra-H');
+    assert.equal(map.get(e2.entry_id), 'Pi·Astra-H');
+    assert.equal(map.get(e3.entry_id), '混·Astra+Helium');
+    assert.equal(
+      formatReadableModelSummary(['openai-codex/gpt-6.3-astra', 'gemini-4-carbon-high']),
+      'gpt-6.3-astra + carbon-high',
+    );
+  });
+
+  it('computes deduplicated dynamic quick picks on real leaderboard fullSuite', () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const jsonPath = path.resolve(here, '../public/data/leaderboard.json');
+    const payload = JSON.parse(readFileSync(jsonPath, 'utf8'));
+    const { fullSuite } = aggregateCompositeRecipes(payload.entries);
+    const picks = computeQuickPicks(fullSuite);
+    assert.equal(picks.length, 4);
+    const ids = new Set(picks.map((p) => p.row.id));
+    assert.equal(ids.size, 4);
+    assert.equal(picks[0].kind, 'quality');
+    assert.equal(picks[1].kind, 'balanced');
+    assert.equal(picks[2].kind, 'value');
+    assert.equal(picks[3].kind, 'budget');
+    // Fewer than 2 recipes returns empty quick picks
+    assert.deepEqual(computeQuickPicks(fullSuite.slice(0, 1)), []);
+  });
+
+  it('computes honest scorecard bars keeping null cost as null (never $0)', () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const jsonPath = path.resolve(here, '../public/data/leaderboard.json');
+    const payload = JSON.parse(readFileSync(jsonPath, 'utf8'));
+    const { fullSuite } = aggregateCompositeRecipes(payload.entries);
+    const chartData = fullSuite.map(compositeRowToChartDatum);
+    const rows = computeScorecardRows(chartData);
+    assert.equal(rows.length, fullSuite.length);
+    const unpriced = rows.filter((r) => r.datum.estimated_total_usd === null);
+    const priced = rows.filter((r) => r.datum.estimated_total_usd !== null);
+    assert.ok(unpriced.length > 0 && priced.length > 0);
+    for (const r of unpriced) {
+      assert.equal(r.costScore, null);
+      assert.equal(r.isFrontier3D, false);
+    }
+    for (const r of priced) {
+      assert.ok(r.costScore !== null && r.costScore >= 12 && r.costScore <= 100);
+      assert.ok(r.qualityScore >= 0 && r.qualityScore <= 100);
+      assert.ok(r.speedScore >= 12 && r.speedScore <= 100);
     }
   });
 });
